@@ -356,20 +356,21 @@ public class RelatorioService {
                 .map(Transacao::getValor)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        // 3. Total acumulado no ano
-        BigDecimal totalAno = transacaoRepository.somarReceitasPagasByPeriodo(tenantId, inicioAno, fimAno);
+        // 3. Total acumulado no ano e contagem real de meses com entradas (evita diluir por meses sem dados)
+        List<Transacao> receitasAno = transacaoRepository.findReceitasPagasByPeriodo(tenantId, inicioAno, fimAno);
+        BigDecimal totalAno = receitasAno.stream()
+                .map(Transacao::getValor)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        // 4. Média mensal
-        int mesesConsiderados;
-        if (ano == anoAtual) {
-            mesesConsiderados = Math.max(1, LocalDate.now().getMonthValue());
-        } else if (ano < anoAtual) {
-            mesesConsiderados = 12;
-        } else {
-            mesesConsiderados = Math.max(1, mes);
-        }
+        long mesesComDados = receitasAno.stream()
+                .map(t -> t.getData().getMonthValue())
+                .distinct()
+                .count();
 
-        BigDecimal mediaMensal = totalAno.divide(BigDecimal.valueOf(mesesConsiderados), 2, RoundingMode.HALF_UP);
+        // 4. Média mensal considerando apenas os meses que tiveram entradas registradas
+        BigDecimal mediaMensal = mesesComDados > 0
+                ? totalAno.divide(BigDecimal.valueOf(mesesComDados), 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
 
         if (transacoesMes.isEmpty()) {
             return new RelatorioReceitasMensaisResponse(mes, ano, totalMes, totalAno, mediaMensal, List.of());
