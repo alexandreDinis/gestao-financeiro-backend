@@ -147,4 +147,23 @@ public interface ParcelaRepository extends JpaRepository<Parcela, Long> {
             @Param("tenantId") Long tenantId,
             @Param("inicio") LocalDate inicio,
             @Param("fim") LocalDate fim);
+
+    @Query("""
+        SELECT p FROM Parcela p
+        JOIN FETCH p.transacao t
+        JOIN p.fatura f
+        WHERE p.tenantId = :tenantId
+          AND p.totalParcelas > 1
+          AND p.paga = false
+          AND f.status <> 'PAGA'
+          AND p.dataVencimento BETWEEN :inicio AND :fim
+          AND t.deletedAt IS NULL
+          AND t.status <> 'CANCELADO'
+          AND t.recorrenciaId IS NULL
+        ORDER BY p.valorParcela DESC
+    """)
+    List<Parcela> findParcelasCartaoParceladasPendentesPorPeriodo(
+            @Param("tenantId") Long tenantId,
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim);
 }
