@@ -243,9 +243,42 @@ public interface TransacaoRepository extends JpaRepository<Transacao, Long> {
           AND t.deletedAt IS NULL
           AND t.categoria IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM ParcelaDivida pd WHERE pd.transacaoGerada = t)
+          AND NOT EXISTS (SELECT 1 FROM Parcela p WHERE p.transacao = t AND p.totalParcelas > 1)
         GROUP BY t.categoria.id, t.categoria.nome, EXTRACT(YEAR FROM t.data), EXTRACT(MONTH FROM t.data)
     """)
     List<com.gestao.financeiro.repository.projection.GastoMensalCategoriaProjection> somarGastosVariaveisMensaisPorCategoria(
             @Param("inicio") LocalDate inicio,
             @Param("fim") LocalDate fim);
+
+    @Query("""
+        SELECT
+            COALESCE(c.id, 0L) AS categoriaId,
+            COALESCE(c.nome, 'Outras Entradas') AS nomeCategoria,
+            CAST(EXTRACT(MONTH FROM t.data) AS int) AS mes,
+            CAST(EXTRACT(YEAR FROM t.data) AS int) AS ano,
+            COALESCE(SUM(t.valor), 0) AS total
+        FROM Transacao t
+        LEFT JOIN t.categoria c
+        WHERE t.tipo = 'RECEITA'
+          AND t.status = 'PAGO'
+          AND t.recorrenciaId IS NULL
+          AND t.data BETWEEN :inicio AND :fim
+          AND t.deletedAt IS NULL
+          AND NOT EXISTS (SELECT 1 FROM ParcelaDivida pd WHERE pd.transacaoGerada = t)
+        GROUP BY COALESCE(c.id, 0L), COALESCE(c.nome, 'Outras Entradas'), EXTRACT(YEAR FROM t.data), EXTRACT(MONTH FROM t.data)
+    """)
+    List<com.gestao.financeiro.repository.projection.GastoMensalCategoriaProjection> somarReceitasVariaveisMensaisPorCategoria(
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim);
+
+    @Query("""
+        SELECT COUNT(t) > 0 FROM Transacao t
+        WHERE t.recorrenciaId = :recorrenciaId
+          AND t.referencia = :referencia
+          AND t.status = 'PAGO'
+          AND t.deletedAt IS NULL
+    """)
+    boolean existsRecorrenciaPagaNaReferencia(
+            @Param("recorrenciaId") Long recorrenciaId,
+            @Param("referencia") java.time.YearMonth referencia);
 }

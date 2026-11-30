@@ -9,4 +9,5 @@ import java.util.Optional;
 @Repository
 public interface PrevisaoAjusteRepository extends JpaRepository<PrevisaoAjuste, Long> {
     Optional<PrevisaoAjuste> findByTenantIdAndMesAndAno(Long tenantId, Integer mes, Integer ano);
+    void deleteByTenantId(Long tenantId);
 }
