@@ -37,13 +37,14 @@ public class TransacaoController {
             @RequestParam(required = false) StatusTransacao status,
             @RequestParam(required = false) String origem,
             @RequestParam(required = false) String busca,
+            @RequestParam(required = false, defaultValue = "desc") String ordem,
             Pageable pageable) {
         Boolean geradoAutomaticamente = null;
         if ("AUTOMATICA".equalsIgnoreCase(origem)) geradoAutomaticamente = true;
         else if ("MANUAL".equalsIgnoreCase(origem)) geradoAutomaticamente = false;
 
         return ApiResponse.ok(transacaoService.listar(
-                dataInicio, dataFim, categoriaId, contaId, tipo, tipoDespesa, status, geradoAutomaticamente, busca, pageable));
+                dataInicio, dataFim, categoriaId, contaId, tipo, tipoDespesa, status, geradoAutomaticamente, busca, ordem, pageable));
     }
 
     @GetMapping("/ultima")

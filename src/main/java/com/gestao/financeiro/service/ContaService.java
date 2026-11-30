@@ -1,5 +1,6 @@
 package com.gestao.financeiro.service;
 
+import com.gestao.financeiro.dto.request.ConciliacaoContaRequest;
 import com.gestao.financeiro.dto.request.ContaRequest;
 import com.gestao.financeiro.dto.response.ContaResponse;
 import com.gestao.financeiro.entity.Conta;
@@ -84,6 +85,19 @@ public class ContaService {
         conta = contaRepository.save(conta);
         log.info("[tenant={}] Conta atualizada: id={}", conta.getTenantId(), id);
 
+        BigDecimal saldoAtual = contaRepository.calcularSaldo(id);
+        return contaMapper.toResponse(conta, saldoAtual);
+    }
+
+    @Transactional
+    public ContaResponse atualizarConciliacao(Long id, ConciliacaoContaRequest request) {
+        Conta conta = findById(id);
+        conta.setDataUltimaConciliacao(request.dataUltimaConciliacao());
+        String nota = request.notaUltimaConciliacao();
+        conta.setNotaUltimaConciliacao(nota != null && !nota.isBlank() ? nota.trim() : null);
+        conta = contaRepository.save(conta);
+        log.info("[tenant={}] Conciliação atualizada: contaId={} data={}",
+                conta.getTenantId(), id, conta.getDataUltimaConciliacao());
         BigDecimal saldoAtual = contaRepository.calcularSaldo(id);
         return contaMapper.toResponse(conta, saldoAtual);
     }

@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 import org.hibernate.annotations.SQLRestriction;
 
@@ -42,4 +43,10 @@ public class Conta extends TenantEntity {
     @Column(nullable = false)
     @Builder.Default
     private Boolean ativa = true;
+
+    @Column(name = "data_ultima_conciliacao")
+    private LocalDate dataUltimaConciliacao;
+
+    @Column(name = "nota_ultima_conciliacao", length = 255)
+    private String notaUltimaConciliacao;
 }
