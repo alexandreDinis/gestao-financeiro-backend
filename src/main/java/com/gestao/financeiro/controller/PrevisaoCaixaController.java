@@ -26,4 +26,10 @@ public class PrevisaoCaixaController {
         previsaoCaixaService.salvarAjuste(request);
         return ResponseEntity.ok().build();
     }
+
+    @DeleteMapping("/ajustes")
+    public ResponseEntity<Void> limparAjustes() {
+        previsaoCaixaService.limparAjustes();
+        return ResponseEntity.noContent().build();
+    }
 }

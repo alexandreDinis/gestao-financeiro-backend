@@ -5,5 +5,6 @@ import java.util.List;
 
 public record RelatorioPrevisaoResponse(
         BigDecimal saldoAtual,
-        List<PrevisaoMesResponse> meses
+        List<PrevisaoMesResponse> meses,
+        List<MarcoPrevisaoDTO> marcos
 ) {}
