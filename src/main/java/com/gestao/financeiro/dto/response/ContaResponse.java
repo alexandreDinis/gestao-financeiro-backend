@@ -3,6 +3,7 @@ package com.gestao.financeiro.dto.response;
 import com.gestao.financeiro.entity.enums.TipoConta;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 public record ContaResponse(
@@ -14,5 +15,7 @@ public record ContaResponse(
         String cor,
         String icone,
         Boolean ativa,
+        LocalDate dataUltimaConciliacao,
+        String notaUltimaConciliacao,
         LocalDateTime createdAt
 ) {}
