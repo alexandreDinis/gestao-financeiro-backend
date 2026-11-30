@@ -1,5 +1,6 @@
 package com.gestao.financeiro.controller;
 
+import com.gestao.financeiro.dto.request.ConciliacaoContaRequest;
 import com.gestao.financeiro.dto.request.ContaRequest;
 import com.gestao.financeiro.dto.response.ApiResponse;
 import com.gestao.financeiro.dto.response.ContaResponse;
@@ -44,6 +45,13 @@ public class ContaController {
     @PutMapping("/{id}")
     public ApiResponse<ContaResponse> atualizar(@PathVariable Long id, @Valid @RequestBody ContaRequest request) {
         return ApiResponse.ok(contaService.atualizar(id, request));
+    }
+
+    @PatchMapping("/{id}/conciliacao")
+    public ApiResponse<ContaResponse> atualizarConciliacao(
+            @PathVariable Long id,
+            @RequestBody ConciliacaoContaRequest request) {
+        return ApiResponse.ok(contaService.atualizarConciliacao(id, request));
     }
 
     @DeleteMapping("/{id}")

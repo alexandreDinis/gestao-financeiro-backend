@@ -20,6 +20,8 @@ public class ContaMapper {
                 entity.getCor(),
                 entity.getIcone(),
                 entity.getAtiva(),
+                entity.getDataUltimaConciliacao(),
+                entity.getNotaUltimaConciliacao(),
                 entity.getCreatedAt()
         );
     }

@@ -58,10 +58,16 @@ public class TransacaoService {
             Long categoriaId, Long contaId,
             TipoTransacao tipo, TipoDespesa tipoDespesa,
             StatusTransacao status, Boolean geradoAutomaticamente,
-            String busca,
+            String busca, String ordem,
             Pageable pageable) {
 
         Long tenantId = TenantContext.getTenantId();
+        boolean isAsc = "asc".equalsIgnoreCase(ordem);
+        Comparator<LancamentoResponse> dateComparator = isAsc
+                ? Comparator.comparing(LancamentoResponse::dataReferencia)
+                        .thenComparing(t -> t.id() != null ? t.id() : 0L)
+                : Comparator.comparing(LancamentoResponse::dataReferencia).reversed()
+                        .thenComparing(t -> t.id() != null ? t.id() : 0L, Comparator.reverseOrder());
 
         // 0. Check if filtering by a specific Credit Card account
         boolean isCartaoCredito = false;
@@ -75,12 +81,13 @@ public class TransacaoService {
         if (isCartaoCredito) {
             // When filtering by a Credit Card, return all transactions launched on that card in the date range by purchase date (t.data)
             List<Transacao> cartaoTransacoes = transacaoRepository.buscarTransacoesCartao(
-                    dataInicio, dataFim, categoriaId, contaId, tipo, tipoDespesa, status, busca
+                    dataInicio, dataFim, categoriaId, contaId, tipo, null, status, busca
             );
 
             List<LancamentoResponse> combined = cartaoTransacoes.stream()
+                    .filter(t -> matchesTipoDespesaEOrigem(t, tipoDespesa, geradoAutomaticamente))
                     .map(transacaoMapper::toLedgerResponse)
-                    .sorted(Comparator.comparing(LancamentoResponse::dataReferencia).reversed())
+                    .sorted(dateComparator)
                     .toList();
 
             int start = (int) pageable.getOffset();
@@ -97,7 +104,7 @@ public class TransacaoService {
         // 1. Fetch ALL Standard Transactions (numeroParcelas <= 1) without DB-level pagination.
         // We must fetch unpaged because we combine with parcelas + recorrências before paginating in memory.
         Page<Transacao> transacoesPage = transacaoRepository.buscarComFiltros(
-                dataInicio, dataFim, categoriaId, contaId, tipo, tipoDespesa, status, geradoAutomaticamente, busca, Pageable.unpaged()
+                dataInicio, dataFim, categoriaId, contaId, tipo, null, status, null, busca, Pageable.unpaged()
         );
 
         // 2. Fetch Installments for the period (Impact-based)
@@ -119,8 +126,9 @@ public class TransacaoService {
         // 3. Projected Recurring Transactions (Assinaturas)
         // We project occurrences for the filtered period that haven't been materialized yet.
         List<LancamentoResponse> projecoes = new ArrayList<>();
-        // Projecoes are always PENDENTE, so skip if filtering for a different status
-        if ((geradoAutomaticamente == null || geradoAutomaticamente) 
+        // Projecoes are always PENDENTE and FIXA/AUTOMATICA, so skip if filtering for VARIAVEL or MANUAL or other status
+        if ((geradoAutomaticamente == null || geradoAutomaticamente)
+                && (tipoDespesa == null || tipoDespesa == TipoDespesa.FIXA)
                 && (status == null || status == StatusTransacao.PENDENTE)) {
             LocalDate filterInicio = dataInicio != null ? dataInicio : LocalDate.now().withDayOfMonth(1);
             LocalDate filterFim = dataFim != null ? dataFim : LocalDate.now().plusMonths(3).withDayOfMonth(1).minusDays(1);
@@ -177,6 +185,7 @@ public class TransacaoService {
 
         // 3. Map to Ledger Response
         Stream<LancamentoResponse> standardStream = transacoesPage.getContent().stream()
+                .filter(t -> matchesTipoDespesaEOrigem(t, tipoDespesa, geradoAutomaticamente))
                 .map(transacaoMapper::toLedgerResponse);
 
         Stream<LancamentoResponse> installmentStream = parcelas.stream()
@@ -206,7 +215,17 @@ public class TransacaoService {
                     
                     // Filter by tipoDespesa
                     if (tipoDespesa != null) {
-                        if (p.getTransacao().getTipoDespesa() != tipoDespesa) return false;
+                        TipoDespesa td = p.getTransacao().getTipoDespesa();
+                        boolean isRec = p.getTransacao().getRecorrenciaId() != null;
+                        if (tipoDespesa == TipoDespesa.FIXA && td != TipoDespesa.FIXA && !isRec) return false;
+                        if (tipoDespesa == TipoDespesa.VARIAVEL && td != TipoDespesa.VARIAVEL && (td != null || isRec)) return false;
+                    }
+
+                    // Filter by geradoAutomaticamente
+                    if (geradoAutomaticamente != null) {
+                        boolean isAuto = Boolean.TRUE.equals(p.getTransacao().getGeradoAutomaticamente())
+                                || p.getTransacao().getRecorrenciaId() != null;
+                        if (geradoAutomaticamente != isAuto) return false;
                     }
                     
                     // Filter by busca (search text)
@@ -223,7 +242,7 @@ public class TransacaoService {
                     Stream.concat(standardStream, installmentStream),
                     projecoes.stream()
                 )
-                .sorted(Comparator.comparing(LancamentoResponse::dataReferencia))
+                .sorted(dateComparator)
                 .toList();
         
         // Proper in-memory pagination logic
@@ -236,6 +255,20 @@ public class TransacaoService {
         }
 
         return new PageImpl<>(paginatedList, pageable, combined.size());
+    }
+
+    private boolean matchesTipoDespesaEOrigem(Transacao t, TipoDespesa tipoDespesa, Boolean geradoAutomaticamente) {
+        boolean isRec = t.getRecorrenciaId() != null;
+        if (tipoDespesa != null) {
+            TipoDespesa td = t.getTipoDespesa();
+            if (tipoDespesa == TipoDespesa.FIXA && td != TipoDespesa.FIXA && !isRec) return false;
+            if (tipoDespesa == TipoDespesa.VARIAVEL && td != TipoDespesa.VARIAVEL && (td != null || isRec)) return false;
+        }
+        if (geradoAutomaticamente != null) {
+            boolean isAuto = Boolean.TRUE.equals(t.getGeradoAutomaticamente()) || isRec;
+            if (geradoAutomaticamente != isAuto) return false;
+        }
+        return true;
     }
 
     public TransacaoResponse buscarPorId(Long id) {
