@@ -70,7 +70,7 @@ public class PrevisaoCaixaService {
         // 1. Saldo inicial real (contas bancárias ativas, exceto cartão de crédito)
         List<Conta> contas = contaRepository.findByAtivaTrue(Pageable.unpaged()).getContent();
         BigDecimal saldoInicialReal = contas.stream()
-                .filter(c -> c.getTipo() != TipoConta.CARTAO_CREDITO)
+                .filter(c -> c.getTipo() != TipoConta.CARTAO_CREDITO && c.getTipo() != TipoConta.INVESTIMENTO)
                 .map(c -> {
                     BigDecimal s = contaRepository.calcularSaldo(c.getId());
                     return s != null ? s : nvl(c.getSaldoInicial());
