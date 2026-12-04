@@ -76,12 +76,14 @@ public class DashboardService {
         List<Conta> contas = contaRepository.findByAtivaTrue(Pageable.unpaged()).getContent();
 
         List<SaldoConta> saldoPorConta = contas.stream()
+                .filter(c -> c.getTipo() != TipoConta.INVESTIMENTO)
                 .map(c -> new SaldoConta(c.getId(), c.getNome(), c.getTipo().name(),
                         calcularSaldoConta(c)))
                 .toList();
 
         BigDecimal saldoTotal = saldoPorConta.stream()
-                .filter(sc -> !sc.tipo().equals(TipoConta.CARTAO_CREDITO.name()))
+                .filter(sc -> !sc.tipo().equals(TipoConta.CARTAO_CREDITO.name())
+                        && !sc.tipo().equals(TipoConta.INVESTIMENTO.name()))
                 .map(SaldoConta::saldo)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
