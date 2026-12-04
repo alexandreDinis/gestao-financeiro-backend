@@ -451,8 +451,8 @@ public class TransacaoService {
     public TransacaoResponse atualizar(Long id, TransacaoRequest request) {
         Transacao transacao = findById(id);
 
-        if (transacao.getStatus() == StatusTransacao.PAGO || transacao.getStatus() == StatusTransacao.CANCELADO) {
-            throw new BusinessException("Não é possível editar uma transação paga ou cancelada.");
+        if (transacao.getStatus() == StatusTransacao.CANCELADO) {
+            throw new BusinessException("Não é possível editar uma transação cancelada.");
         }
 
         // Compras no cartão: parcelas precisam ser redistribuídas nas faturas
@@ -497,14 +497,28 @@ public class TransacaoService {
             transacao.setCategoria(null);
         }
 
-        // Atualiza conta se fornecida e diferente
-        Conta novaConta = null;
+        // Atualiza conta se fornecida e diferente (preservando origem/destino em transferências)
         if (request.contaOrigemId() != null) {
-            novaConta = contaRepository.findById(request.contaOrigemId())
+            Conta novaContaOrigem = contaRepository.findById(request.contaOrigemId())
                     .orElseThrow(() -> new ResourceNotFoundException("Conta", request.contaOrigemId()));
-            
+
             for (Lancamento l : transacao.getLancamentos()) {
-                l.setConta(novaConta);
+                if (transacao.getTipo() == TipoTransacao.TRANSFERENCIA) {
+                    if (l.getDirecao() == DirecaoLancamento.DEBITO) {
+                        l.setConta(novaContaOrigem);
+                    }
+                } else {
+                    l.setConta(novaContaOrigem);
+                }
+            }
+        }
+        if (transacao.getTipo() == TipoTransacao.TRANSFERENCIA && request.contaDestinoId() != null) {
+            Conta novaContaDestino = contaRepository.findById(request.contaDestinoId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Conta destino", request.contaDestinoId()));
+            for (Lancamento l : transacao.getLancamentos()) {
+                if (l.getDirecao() == DirecaoLancamento.CREDITO) {
+                    l.setConta(novaContaDestino);
+                }
             }
         }
 
