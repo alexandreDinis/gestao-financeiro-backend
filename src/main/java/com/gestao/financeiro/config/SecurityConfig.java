@@ -1,10 +1,13 @@
 package com.gestao.financeiro.config;
 
+import com.gestao.financeiro.security.AgentTokenAuthenticationFilter;
 import com.gestao.financeiro.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -28,6 +31,7 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final AgentTokenAuthenticationFilter agentTokenAuthenticationFilter;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -40,8 +44,20 @@ public class SecurityConfig {
                 .requestMatchers("/api/planos").permitAll() // Listagem pública de planos
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/actuator/**").permitAll()
-                .anyRequest().authenticated()
+                // Ponte Segura do Assistente (Sete): aceita EXCLUSIVAMENTE ROLE_ASSISTANT_LIMITED
+                .requestMatchers("/api/agente/**").hasRole("ASSISTANT_LIMITED")
+                // Todas as demais rotas bloqueiam 403 para ROLE_ASSISTANT_LIMITED (trava estrutural)
+                .anyRequest().access((authentication, context) -> {
+                    var authObj = authentication.get();
+                    boolean ok = authObj != null
+                            && authObj.isAuthenticated()
+                            && !(authObj instanceof AnonymousAuthenticationToken)
+                            && authObj.getAuthorities().stream()
+                                    .noneMatch(a -> AgentTokenAuthenticationFilter.ROLE_ASSISTANT_LIMITED.equals(a.getAuthority()));
+                    return new AuthorizationDecision(ok);
+                })
             )
+            .addFilterBefore(agentTokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
@@ -63,7 +79,7 @@ public class SecurityConfig {
         configuration.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*", "http://192.168.*:*"));
         configuration.setAllowCredentials(true);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "x-tenant-id"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "x-tenant-id", "X-Agent-Token"));
         configuration.setExposedHeaders(List.of("Authorization"));
         
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
