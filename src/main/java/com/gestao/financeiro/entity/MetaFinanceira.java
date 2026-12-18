@@ -41,6 +41,16 @@ public class MetaFinanceira extends TenantEntity {
     @Builder.Default
     private Boolean concluida = false;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tipo_meta", nullable = false, length = 35)
+    @Builder.Default
+    private com.gestao.financeiro.entity.enums.TipoMetaFinanceira tipoMeta =
+            com.gestao.financeiro.entity.enums.TipoMetaFinanceira.LIVRE;
+
+    @Column(name = "vincular_saldo_investimentos", nullable = false)
+    @Builder.Default
+    private Boolean vincularSaldoInvestimentos = false;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "usuario_id")
     private Usuario usuario;

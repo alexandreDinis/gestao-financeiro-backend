@@ -183,6 +183,44 @@ public class PluggyClient {
         return all;
     }
 
+    public List<PluggyDtos.PluggyInvestment> listarInvestimentos(String itemId) {
+        ensureConfigured();
+        JsonNode root = sendWithAuth("GET", "/investments?itemId=" + encode(itemId), null);
+        JsonNode results = root.path("results");
+        List<PluggyDtos.PluggyInvestment> list = new ArrayList<>();
+        if (results.isArray()) {
+            for (JsonNode inv : results) {
+                BigDecimal qty = inv.hasNonNull("quantity") ? new BigDecimal(inv.get("quantity").asText()) : BigDecimal.ONE;
+                BigDecimal unitVal = inv.hasNonNull("value") ? new BigDecimal(inv.get("value").asText()) : BigDecimal.ZERO;
+                BigDecimal bal = inv.hasNonNull("balance") ? new BigDecimal(inv.get("balance").asText()) : qty.multiply(unitVal);
+                BigDecimal rate = inv.hasNonNull("rate") ? new BigDecimal(inv.get("rate").asText()) : null;
+
+                String code = textOrNull(inv, "code");
+                String name = textOrNull(inv, "name");
+                if (code == null || code.isBlank()) {
+                    code = name != null && name.length() > 30 ? name.substring(0, 30) : (name != null ? name : textOrNull(inv, "id"));
+                }
+
+                list.add(new PluggyDtos.PluggyInvestment(
+                        textOrNull(inv, "id"),
+                        code,
+                        name != null ? name : code,
+                        textOrNull(inv, "type"),
+                        textOrNull(inv, "subtype"),
+                        textOrNull(inv, "issuer"),
+                        textOrNull(inv, "rateType"),
+                        rate,
+                        parseIsoDate(textOrNull(inv, "dueDate")),
+                        qty,
+                        unitVal,
+                        bal,
+                        textOrNull(inv, "currencyCode") != null ? textOrNull(inv, "currencyCode") : "BRL"
+                ));
+            }
+        }
+        return list;
+    }
+
     private synchronized String getOrRefreshApiKey() {
         if (cachedApiKey != null && apiKeyExpiresAt != null && Instant.now().isBefore(apiKeyExpiresAt)) {
             return cachedApiKey;

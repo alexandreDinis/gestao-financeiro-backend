@@ -38,4 +38,20 @@ public final class PluggyDtos {
             Integer installmentNumber,
             Integer totalInstallments
     ) {}
+
+    public record PluggyInvestment(
+            String id,
+            String code,
+            String name,
+            String type,          // EQUITY, FIXED_INCOME, MUTUAL_FUND, ETF, SECURITY, COE
+            String subtype,       // STOCK, REAL_ESTATE_FUND, CDB, LCI, LCA, TREASURY
+            String issuer,
+            String rateType,      // CDI, IPCA, SELIC, PRE
+            BigDecimal rate,
+            LocalDate dueDate,
+            BigDecimal quantity,
+            BigDecimal value,
+            BigDecimal balance,
+            String currencyCode
+    ) {}
 }
