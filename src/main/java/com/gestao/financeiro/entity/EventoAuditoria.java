@@ -24,6 +24,9 @@ public class EventoAuditoria extends TenantEntity {
     @Column(name = "ator_usuario_id")
     private Long atorUsuarioId;
 
+    @Column(name = "token_assistente_id")
+    private Long tokenAssistenteId;
+
     @Column(nullable = false, length = 25)
     private String origem;
 

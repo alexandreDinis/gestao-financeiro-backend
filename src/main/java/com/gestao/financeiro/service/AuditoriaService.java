@@ -15,11 +15,24 @@ public class AuditoriaService {
 
     @Transactional
     public void registrar(String tipo, String origem, String referenciaTipo, Long referenciaId, String detalheCurto) {
+        registrarComAssistente(tipo, origem, null, referenciaTipo, referenciaId, detalheCurto);
+    }
+
+    @Transactional
+    public void registrarComAssistente(
+            String tipo,
+            String origem,
+            Long tokenAssistenteId,
+            String referenciaTipo,
+            Long referenciaId,
+            String detalheCurto
+    ) {
         Long tenantId = TenantContext.getTenantId();
         if (tenantId == null) return;
 
         EventoAuditoria ev = EventoAuditoria.builder()
                 .tipo(tipo)
+                .tokenAssistenteId(tokenAssistenteId)
                 .origem(origem != null ? origem : "USUARIO")
                 .referenciaTipo(referenciaTipo)
                 .referenciaId(referenciaId)
