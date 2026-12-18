@@ -83,6 +83,25 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error("CONFLICT", "Este registro foi alterado por outro usuário. Recarregue e tente novamente."));
     }
 
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ApiResponse<Void>> handleConflict(ConflictException ex) {
+        log.warn("Conflito de operação: {}", ex.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error("CONFLICT", ex.getMessage()));
+    }
+
+    @ExceptionHandler(ExternalProviderException.class)
+    public ResponseEntity<ApiResponse<Void>> handleExternalProvider(ExternalProviderException ex) {
+        log.warn("Provedor externo indisponível [{}]: {}", ex.getErrorCode(), ex.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.BAD_GATEWAY)
+                .body(ApiResponse.error(
+                        ex.getErrorCode() != null ? ex.getErrorCode() : "EXTERNAL_PROVIDER_ERROR",
+                        ex.getMessage()
+                ));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGeneral(Exception ex) {
         log.error("Erro interno inesperado: {}", ex.getMessage(), ex);
