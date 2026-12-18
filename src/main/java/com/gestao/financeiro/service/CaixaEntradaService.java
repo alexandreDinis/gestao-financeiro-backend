@@ -89,9 +89,29 @@ public class CaixaEntradaService {
             Long cartaoId,
             LocalDate dataCorte
     ) {
-        Long tenantId = requireTenant();
         if (file == null || file.isEmpty()) {
             throw new BusinessException("Selecione um arquivo OFX ou CSV para importar.");
+        }
+        String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "";
+        String content = readFileText(file);
+        return importarConteudo(filename, content, contaId, cartaoId, dataCorte);
+    }
+
+    /**
+     * Importa conteúdo textual (OFX ou CSV) diretamente para a Caixa de Entrada (staging).
+     * Reutilizado pelo upload multipart da UI e pela Ponte Segura do Assistente (Sete).
+     */
+    @Transactional
+    public ImportacaoArquivoResponse importarConteudo(
+            String originalFilename,
+            String content,
+            Long contaId,
+            Long cartaoId,
+            LocalDate dataCorte
+    ) {
+        Long tenantId = requireTenant();
+        if (content == null || content.isBlank()) {
+            throw new BusinessException("Conteúdo do extrato OFX ou CSV está vazio.");
         }
         if (contaId == null && cartaoId == null) {
             throw new BusinessException("Informe a conta ou o cartão de destino da importação.");
@@ -107,15 +127,14 @@ public class CaixaEntradaService {
         boolean isCartao = cartaoAlvo != null;
         String alvoKey = isCartao ? "CARTAO:" + cartaoAlvo.getId() : "CONTA:" + contaAlvo.getId();
 
-        String filename = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase(Locale.ROOT) : "";
-        String content = readFileText(file);
+        String filename = originalFilename != null ? originalFilename.toLowerCase(Locale.ROOT) : "";
         ProvedorConexao provedor;
         List<ImportedRawTransaction> rawList;
 
         if (filename.endsWith(".ofx") || content.toUpperCase(Locale.ROOT).contains("<OFX>")) {
             provedor = ProvedorConexao.OFX;
             rawList = ofxParser.parse(content, isCartao);
-        } else if (filename.endsWith(".csv") || filename.endsWith(".txt")) {
+        } else if (filename.endsWith(".csv") || filename.endsWith(".txt") || filename.isBlank()) {
             provedor = ProvedorConexao.CSV;
             rawList = csvParser.parse(content, isCartao);
         } else {

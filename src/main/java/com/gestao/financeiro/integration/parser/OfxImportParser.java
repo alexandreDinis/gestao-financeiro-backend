@@ -101,6 +101,25 @@ public class OfxImportParser {
             ));
         }
 
+        if (isCartao && !result.isEmpty()) {
+            long positivos = result.stream().filter(r -> r.valor().compareTo(BigDecimal.ZERO) > 0).count();
+            long negativos = result.stream().filter(r -> r.valor().compareTo(BigDecimal.ZERO) < 0).count();
+            if (positivos > negativos) {
+                result = result.stream()
+                        .map(r -> new ImportedRawTransaction(
+                                r.idExterno(),
+                                r.data(),
+                                r.descricao(),
+                                r.valor().negate(),
+                                r.tipoMovimento(),
+                                r.parcelaAtual(),
+                                r.totalParcelas(),
+                                r.payloadResumoJson()
+                        ))
+                        .toList();
+            }
+        }
+
         return result;
     }
 

@@ -5,6 +5,7 @@ import com.gestao.financeiro.entity.EventoAuditoria;
 import com.gestao.financeiro.repository.EventoAuditoriaRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -13,12 +14,12 @@ public class AuditoriaService {
 
     private final EventoAuditoriaRepository auditoriaRepository;
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void registrar(String tipo, String origem, String referenciaTipo, Long referenciaId, String detalheCurto) {
         registrarComAssistente(tipo, origem, null, referenciaTipo, referenciaId, detalheCurto);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void registrarComAssistente(
             String tipo,
             String origem,
