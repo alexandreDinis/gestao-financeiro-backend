@@ -22,6 +22,28 @@ public interface TransacaoRepository extends JpaRepository<Transacao, Long> {
 
     Optional<Transacao> findByIdempotencyKey(String idempotencyKey);
 
+    @Query("""
+        SELECT DISTINCT t FROM Transacao t
+        JOIN t.lancamentos l
+        WHERE t.tenantId = :tenantId
+          AND t.deletedAt IS NULL
+          AND t.status <> 'CANCELADO'
+          AND l.conta.id = :contaId
+          AND l.direcao = :direcao
+          AND t.data BETWEEN :inicio AND :fim
+          AND t.valor BETWEEN :valorMin AND :valorMax
+        ORDER BY t.data DESC, t.id DESC
+    """)
+    List<Transacao> findCandidatasConciliacaoPorConta(
+            @Param("tenantId") Long tenantId,
+            @Param("contaId") Long contaId,
+            @Param("direcao") com.gestao.financeiro.entity.enums.DirecaoLancamento direcao,
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim,
+            @Param("valorMin") BigDecimal valorMin,
+            @Param("valorMax") BigDecimal valorMax
+    );
+
     List<Transacao> findByRecorrenciaId(Long recorrenciaId);
 
     boolean existsByRecorrenciaIdAndReferencia(Long recorrenciaId, YearMonth referencia);
