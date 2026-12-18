@@ -62,12 +62,12 @@ public class CsvImportParser {
             throw new BusinessException("Cabeçalho CSV não reconhecido. Esperado colunas de Data, Descrição e Valor.");
         }
 
-        // Detecta padrão de fatura CSV do Nubank (colunas date,title,amount com compras positivas)
-        boolean nubankCardPositiveConvention = isCartao
-                && headerCols.stream().anyMatch(h -> h.equalsIgnoreCase("title"))
-                && headerCols.stream().anyMatch(h -> h.equalsIgnoreCase("amount"));
+        // Lê primeiro as linhas válidas para detectar automaticamente a convenção de sinal de faturas de cartão
+        record ParsedLine(int lineNumber, LocalDate data, String descricao, BigDecimal valor, String idExterno) {}
+        List<ParsedLine> parsedLines = new ArrayList<>();
+        int positivos = 0;
+        int negativos = 0;
 
-        List<ImportedRawTransaction> result = new ArrayList<>();
         for (int i = 1; i < lines.size(); i++) {
             List<String> cols = splitCsvLine(lines.get(i), separator);
             int maxIdx = Math.max(dateCol, Math.max(descCol, amountCol));
@@ -84,34 +84,45 @@ public class CsvImportParser {
             BigDecimal valor = parseAmount(rawAmt);
             if (valor == null) continue;
 
-            // No CSV de fatura do Nubank, compras vêm positivas e pagamentos/estornos negativos;
-            // padronizamos no staging: saída negativo, entrada positivo.
-            if (nubankCardPositiveConvention) {
-                valor = valor.negate();
-            }
+            if (valor.compareTo(BigDecimal.ZERO) > 0) positivos++;
+            else if (valor.compareTo(BigDecimal.ZERO) < 0) negativos++;
 
             String idExterno = (idCol >= 0 && idCol < cols.size() && !cols.get(idCol).isBlank())
                     ? "CSV:" + cols.get(idCol).trim()
                     : null;
 
             String descricao = rawDesc.isBlank() ? "Lançamento CSV #" + i : rawDesc;
-            int[] parcela = StagingNormalizer.detectarParcela(descricao);
-            TipoMovimentoImportado tipoMov = StagingNormalizer.inferirTipoMovimento(descricao, valor, isCartao);
+            parsedLines.add(new ParsedLine(i + 1, data, descricao, valor, idExterno));
+        }
+
+        if (parsedLines.isEmpty()) {
+            throw new BusinessException("Nenhuma linha válida de transação foi encontrada no CSV.");
+        }
+
+        // Em faturas de cartão brasileiras (Nubank, MP, Itaú, Inter, C6, etc.), compras geralmente vêm
+        // como valores POSITIVOS e estornos/pagamentos como NEGATIVOS. Se for fatura de cartão e a maioria
+        // dos lançamentos vier positiva (ou cabeçalho clássico Nubank title/amount), invertemos para o padrão
+        // interno do sistema: compra/saída = negativo, estorno/crédito = positivo.
+        boolean nubankCardHeader = headerCols.stream().anyMatch(h -> h.equalsIgnoreCase("title"))
+                && headerCols.stream().anyMatch(h -> h.equalsIgnoreCase("amount"));
+        boolean invertCardSign = isCartao && (nubankCardHeader || positivos > negativos);
+
+        List<ImportedRawTransaction> result = new ArrayList<>();
+        for (ParsedLine pl : parsedLines) {
+            BigDecimal valor = invertCardSign ? pl.valor().negate() : pl.valor();
+            int[] parcela = StagingNormalizer.detectarParcela(pl.descricao());
+            TipoMovimentoImportado tipoMov = StagingNormalizer.inferirTipoMovimento(pl.descricao(), valor, isCartao);
 
             result.add(new ImportedRawTransaction(
-                    idExterno,
-                    data,
-                    descricao,
+                    pl.idExterno(),
+                    pl.data(),
+                    pl.descricao(),
                     valor,
                     tipoMov,
                     parcela != null ? parcela[0] : null,
                     parcela != null ? parcela[1] : null,
-                    "{\"fonte\":\"CSV\",\"linha\":" + (i + 1) + "}"
+                    "{\"fonte\":\"CSV\",\"linha\":" + pl.lineNumber() + "}"
             ));
-        }
-
-        if (result.isEmpty()) {
-            throw new BusinessException("Nenhuma linha válida de transação foi encontrada no CSV.");
         }
 
         return result;
