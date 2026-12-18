@@ -21,6 +21,7 @@ public class TokenAssistenteService {
 
     public static final Set<String> ESCOPOS_PERMITIDOS = Set.of(
             "SYNC_DISPARAR",
+            "INBOX_IMPORTAR",
             "INBOX_LER",
             "INBOX_SUGERIR",
             "INBOX_PREPARAR_LOTE",
