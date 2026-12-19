@@ -49,6 +49,8 @@ public class StagingMatchEngine {
     private final TransacaoRecorrenteRepository recorrenteRepository;
     private final ContaRepository contaRepository;
     private final TransacaoRepository transacaoRepository;
+    private final ParcelaRepository parcelaRepository;
+    private final ItemImportadoRepository itemRepository;
 
     public void enriquecerComSugestoes(
             ItemImportado item,
@@ -63,6 +65,23 @@ public class StagingMatchEngine {
         DirecaoMovimento direcao = isSaida ? DirecaoMovimento.SAIDA : DirecaoMovimento.ENTRADA;
         String descNorm = StagingNormalizer.normalizarDescricao(item.getDescricaoOriginal());
         boolean isContaCorrente = item.getContaDestinoImportacao() != null && item.getCartaoDestinoImportacao() == null;
+
+        // 0. Compras de cartão: se a compra/parcela já existe no sistema, sugere CONCILIAR (evita duplicar),
+        // inclusive quando houver regra aprendida (duplicar uma compra é pior do que revisar uma categoria).
+        if (item.getCartaoDestinoImportacao() != null && isSaida
+                && sugerirConciliacaoCompraCartao(item, tenantId, valorAbs, descNorm)) {
+            return;
+        }
+
+        // 0b. Entrada na fatura do cartão indicando quitação ("Pagamento recebido", etc.):
+        // o pagamento da fatura já é conciliado pela conta corrente / Contas a Pagar (passo 3: CONCILIAR_FATURA).
+        if (item.getCartaoDestinoImportacao() != null && !isSaida && isPagamentoRecebidoFatura(descNorm)) {
+            item.setAcaoSugerida(AcaoStaging.IGNORAR);
+            item.setOrigemSugestao(OrigemSugestaoStaging.MATCH_SISTEMA);
+            item.setJustificativaSugestao(
+                    "Pagamento de fatura já controlado em Contas a Pagar / extrato da conta corrente — ignorar na fatura do cartão para não duplicar.");
+            return;
+        }
 
         // 1. Regras aprendidas têm prioridade quando configuradas explicitamente pelo usuário
         Long vinculoId = item.getVinculo() != null ? item.getVinculo().getId() : null;
@@ -227,6 +246,68 @@ public class StagingMatchEngine {
                 }
             }
         }
+    }
+
+    /**
+     * Procura, no mesmo cartão, uma parcela já registrada que corresponda à linha da fatura.
+     * - Linha parcelada (N/M): mesma parcela N de M, mesmo valor e mesma compra (descrição ou data compatível).
+     * - Linha à vista: compra de 1x com mesmo valor e data a até 5 dias.
+     */
+    private boolean sugerirConciliacaoCompraCartao(
+            ItemImportado item, Long tenantId, BigDecimal valorAbs, String descNorm
+    ) {
+        BigDecimal tol = new BigDecimal("0.05");
+        List<Parcela> candidatas = parcelaRepository.findCandidatasConciliacaoCartao(
+                tenantId, item.getCartaoDestinoImportacao().getId(), valorAbs.subtract(tol), valorAbs.add(tol));
+        if (candidatas.isEmpty()) return false;
+
+        Integer num = item.getParcelaAtual();
+        Integer total = item.getTotalParcelas();
+        boolean linhaParcelada = total != null && total > 1 && num != null;
+        String base = StagingNormalizer.extrairPadraoRegra(item.getDescricaoOriginal());
+
+        for (Parcela p : candidatas) {
+            Transacao t = p.getTransacao();
+            if (t == null || t.getData() == null || p.getNumeroParcela() == null || p.getTotalParcelas() == null) continue;
+            if (itemRepository.existsParcelaJaConciliada(tenantId, p.getId())) continue;
+
+            String txNorm = StagingNormalizer.extrairPadraoRegra(t.getDescricao());
+            boolean descParecida = base.length() >= 4 && txNorm.length() >= 4
+                    && (base.contains(txNorm) || txNorm.contains(base));
+
+            boolean combina;
+            if (linhaParcelada) {
+                long diasCompra = Math.abs(ChronoUnit.DAYS.between(t.getData(), item.getDataOriginal()));
+                long diasParcela = Math.abs(ChronoUnit.DAYS.between(t.getData().plusMonths(num - 1L), item.getDataOriginal()));
+                combina = p.getTotalParcelas().equals(total) && p.getNumeroParcela().equals(num)
+                        && (descParecida || diasCompra <= 7 || diasParcela <= 7);
+            } else {
+                long dias = Math.abs(ChronoUnit.DAYS.between(t.getData(), item.getDataOriginal()));
+                combina = p.getTotalParcelas() == 1 && dias <= 5;
+            }
+            if (!combina) continue;
+
+            item.setAcaoSugerida(AcaoStaging.CONCILIAR_TRANSACAO);
+            item.setMatchSugeridoTipo(TipoMatchStaging.PARCELA_CARTAO);
+            item.setMatchSugeridoId(p.getId());
+            item.setCategoriaSugerida(t.getCategoria());
+            item.setOrigemSugestao(OrigemSugestaoStaging.MATCH_SISTEMA);
+            item.setJustificativaSugestao("Compra já registrada no cartão (\"" + t.getDescricao() + "\" "
+                    + p.getNumeroParcela() + "/" + p.getTotalParcelas() + ", R$ " + p.getValorParcela().toPlainString()
+                    + ") — conciliar em 1 clique sem duplicar!");
+            return true;
+        }
+        return false;
+    }
+
+    public boolean isPagamentoRecebidoFatura(String descNorm) {
+        if (descNorm == null || descNorm.isBlank()) return false;
+        return descNorm.contains("PAGAMENTO RECEBIDO")
+                || descNorm.contains("PAGAMENTO EFETUADO")
+                || descNorm.contains("OBRIGADO PELO PAGAMENTO")
+                || descNorm.contains("PAGAMENTO DE FATURA")
+                || descNorm.contains("CREDITO PAGAMENTO")
+                || descNorm.contains("PAGAMENTO FATURA");
     }
 
     public boolean isMovimentacaoCofrinho(String descNorm) {

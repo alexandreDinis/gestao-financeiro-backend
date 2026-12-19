@@ -39,6 +39,7 @@ public class CaixaEntradaService {
     private final CartaoCreditoRepository cartaoRepository;
     private final CategoriaRepository categoriaRepository;
     private final TransacaoRepository transacaoRepository;
+    private final ParcelaRepository parcelaRepository;
     private final OfxImportParser ofxParser;
     private final CsvImportParser csvParser;
     private final StagingMatchEngine matchEngine;
@@ -299,15 +300,57 @@ public class CaixaEntradaService {
                     throw new BusinessException("Selecione uma categoria para aprovar o lançamento.");
                 }
                 if (cartaoOrigem != null) {
-                    int numParcelas = (req != null && req.parcelas() != null && req.parcelas() > 0) ? req.parcelas() : 1;
-                    FaturaCartaoResponse fatResp = cartaoCreditoService.comprar(new CompraCartaoRequest(
-                            cartaoOrigem.getId(),
-                            categoriaEscolhida.getId(),
-                            descFinal,
-                            valorAbs,
-                            numParcelas,
-                            dataFinal
-                    ));
+                    YearMonth mesFatura = null;
+                    if (req != null && req.mesFatura() != null && !req.mesFatura().isBlank()) {
+                        try {
+                            mesFatura = YearMonth.parse(req.mesFatura().trim());
+                        } catch (Exception e) {
+                            throw new BusinessException("Mês da fatura inválido: use o formato AAAA-MM.");
+                        }
+                    }
+
+                    FaturaCartaoResponse fatResp;
+                    if (!isSaida) {
+                        // Entrada positiva na fatura do cartão = estorno / reembolso (abate o total da fatura)
+                        fatResp = cartaoCreditoService.registrarEstorno(
+                                cartaoOrigem.getId(),
+                                categoriaEscolhida.getId(),
+                                descFinal,
+                                valorAbs,
+                                dataFinal,
+                                mesFatura
+                        );
+                    } else {
+                        Integer pAtual = item.getParcelaAtual();
+                        Integer pTotal = item.getTotalParcelas();
+                        boolean linhaParcelada = pTotal != null && pTotal > 1 && pAtual != null;
+                        boolean usuarioDefiniuParcelas = req != null && req.parcelas() != null && req.parcelas() > 1;
+                        boolean somenteEstaLinha = req != null && "UNICA".equalsIgnoreCase(req.modoParcelamento());
+
+                        if (linhaParcelada && !usuarioDefiniuParcelas && !somenteEstaLinha) {
+                            // Linha "N/M" da fatura: registra as parcelas N..M com o valor exato da fatura
+                            fatResp = cartaoCreditoService.comprarParcelasRestantes(
+                                    cartaoOrigem.getId(),
+                                    categoriaEscolhida.getId(),
+                                    descFinal,
+                                    valorAbs,
+                                    pTotal,
+                                    pAtual,
+                                    dataFinal,
+                                    mesFatura
+                            );
+                        } else {
+                            int numParcelas = usuarioDefiniuParcelas ? req.parcelas() : 1;
+                            fatResp = cartaoCreditoService.comprar(new CompraCartaoRequest(
+                                    cartaoOrigem.getId(),
+                                    categoriaEscolhida.getId(),
+                                    descFinal,
+                                    valorAbs,
+                                    numParcelas,
+                                    dataFinal
+                            ));
+                        }
+                    }
                     // Busca a última transação criada no cartão para vincular ao staging
                     List<Transacao> recentes = transacaoRepository.findUltimaTransacaoCadastrada(
                             tenantId, cartaoOrigem.getConta().getId(), TipoTransacao.DESPESA, org.springframework.data.domain.PageRequest.of(0, 1)
@@ -407,13 +450,22 @@ public class CaixaEntradaService {
                 if (matchId == null) {
                     throw new BusinessException("Transação existente não informada para conciliação.");
                 }
-                Transacao txExistente = transacaoRepository.findById(matchId)
-                        .orElseThrow(() -> new ResourceNotFoundException("Transação", matchId));
-                if (txExistente.getStatus() == StatusTransacao.PENDENTE) {
-                    transacaoService.pagar(txExistente.getId(), valorAbs, contaOrigem != null ? contaOrigem.getId() : null, dataFinal);
+                if (cartaoOrigem != null) {
+                    // Compra de cartão: o vínculo é com a PARCELA já registrada (sem baixa; quita-se pela fatura)
+                    Parcela parcelaExistente = parcelaRepository.findById(matchId)
+                            .orElseThrow(() -> new ResourceNotFoundException("Parcela de cartão", matchId));
+                    item.setParcela(parcelaExistente);
+                    transacaoGerada = parcelaExistente.getTransacao();
+                    statusFinal = StatusItemImportado.CONCILIADO;
+                } else {
+                    Transacao txExistente = transacaoRepository.findById(matchId)
+                            .orElseThrow(() -> new ResourceNotFoundException("Transação", matchId));
+                    if (txExistente.getStatus() == StatusTransacao.PENDENTE) {
+                        transacaoService.pagar(txExistente.getId(), valorAbs, contaOrigem != null ? contaOrigem.getId() : null, dataFinal);
+                    }
+                    transacaoGerada = txExistente;
+                    statusFinal = StatusItemImportado.CONCILIADO;
                 }
-                transacaoGerada = txExistente;
-                statusFinal = StatusItemImportado.CONCILIADO;
             }
             case IGNORAR -> statusFinal = StatusItemImportado.IGNORADO;
         }

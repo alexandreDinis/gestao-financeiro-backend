@@ -15,5 +15,9 @@ public record AprovarItemImportadoRequest(
         LocalDate dataFinal,
         Integer parcelas,
         Boolean lembrarRegra,
-        String padraoRegraCustom
+        String padraoRegraCustom,
+        /** "PARCELADA" (padrão quando a linha tem N/M) ou "UNICA" (registra só esta linha como 1x). */
+        String modoParcelamento,
+        /** Mês da fatura (yyyy-MM) em que ESTA parcela vence; opcional. */
+        String mesFatura
 ) {}

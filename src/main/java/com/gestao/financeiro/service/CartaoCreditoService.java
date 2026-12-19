@@ -178,6 +178,160 @@ public class CartaoCreditoService {
     }
 
     /**
+     * Registra as parcelas RESTANTES de uma compra parcelada importada da fatura (ex.: linha "3/12"
+     * cria as parcelas 3/12 a 12/12). Cada parcela mantém o número original e o valor exato da fatura.
+     *
+     * @param parcelaInicial          número da primeira parcela a registrar (1..total)
+     * @param valorParcela            valor de cada parcela (igual ao da linha da fatura)
+     * @param mesFaturaPrimeiraParcela mês da fatura da primeira parcela (nulo = calcula pela data informada)
+     */
+    @Transactional
+    public FaturaCartaoResponse comprarParcelasRestantes(
+            Long cartaoId,
+            Long categoriaId,
+            String descricao,
+            BigDecimal valorParcela,
+            int totalParcelas,
+            int parcelaInicial,
+            LocalDate data,
+            java.time.YearMonth mesFaturaPrimeiraParcela
+    ) {
+        Long tenantId = TenantContext.getTenantId();
+        if (tenantId == null) {
+            throw new BusinessException("Tenant ID não encontrado no contexto");
+        }
+        if (totalParcelas < 1 || parcelaInicial < 1 || parcelaInicial > totalParcelas) {
+            throw new BusinessException("Parcelas inválidas: " + parcelaInicial + "/" + totalParcelas);
+        }
+
+        CartaoCredito cartao = findCartaoById(cartaoId);
+        Categoria categoria = categoriaRepository.findById(categoriaId)
+                .orElseThrow(() -> new ResourceNotFoundException("Categoria", categoriaId));
+
+        LocalDate dataCompra = data != null ? data : dateProvider.now();
+        int restantes = totalParcelas - parcelaInicial + 1;
+        BigDecimal valorTotalRegistrado = valorParcela.multiply(BigDecimal.valueOf(restantes));
+
+        Transacao transacao = Transacao.builder()
+                .descricao(descricao)
+                .valor(valorTotalRegistrado)
+                .data(dataCompra)
+                .tipo(TipoTransacao.DESPESA)
+                .status(StatusTransacao.PENDENTE)
+                .categoria(categoria)
+                .numeroParcelas(totalParcelas)
+                .observacao(parcelaInicial == 1
+                        ? totalParcelas + "x no cartão " + cartao.getBandeira()
+                        : "Parcelas " + parcelaInicial + "/" + totalParcelas + " a " + totalParcelas + "/" + totalParcelas
+                                + " no cartão " + cartao.getBandeira() + " (importado da fatura)")
+                .build();
+        transacao.setTenantId(tenantId);
+
+        Lancamento debito = Lancamento.builder()
+                .conta(cartao.getConta())
+                .valor(valorTotalRegistrado)
+                .direcao(DirecaoLancamento.DEBITO)
+                .descricao("Compra cartão: " + descricao)
+                .build();
+        transacao.addLancamento(debito);
+        transacao = transacaoRepository.save(transacao);
+
+        LocalDate vencimentoBase;
+        if (mesFaturaPrimeiraParcela != null) {
+            int dia = Math.min(cartao.getDiaVencimento(), mesFaturaPrimeiraParcela.lengthOfMonth());
+            vencimentoBase = mesFaturaPrimeiraParcela.atDay(dia);
+        } else {
+            vencimentoBase = calcularDataVencimentoFatura(dataCompra, cartao.getDiaFechamento(), cartao.getDiaVencimento());
+        }
+
+        FaturaCartao primeiraFatura = distribuirParcelasInterno(
+                transacao, cartao, valorTotalRegistrado, totalParcelas, parcelaInicial, valorParcela, vencimentoBase);
+
+        log.info("[tenant={}] Parcelas restantes registradas: transacao={} {}..{}/{} valorParcela={} cartao={}",
+                tenantId, transacao.getId(), parcelaInicial, totalParcelas, totalParcelas, valorParcela, cartao.getBandeira());
+
+        return toFaturaResponse(primeiraFatura);
+    }
+
+    /**
+     * Registra um estorno / reembolso / crédito na fatura do cartão de crédito.
+     * Seguindo a convenção das operadoras: NÃO é receita — entra como parcela negativa (-valor)
+     * na fatura, reduzindo o total a pagar da fatura e abatendo o gasto líquido da categoria de despesa.
+     */
+    @Transactional
+    public FaturaCartaoResponse registrarEstorno(
+            Long cartaoId,
+            Long categoriaId,
+            String descricao,
+            BigDecimal valorAbsoluto,
+            LocalDate data,
+            java.time.YearMonth mesFatura
+    ) {
+        Long tenantId = TenantContext.getTenantId();
+        if (tenantId == null) {
+            throw new BusinessException("Tenant ID não encontrado no contexto");
+        }
+        if (valorAbsoluto == null || valorAbsoluto.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("Valor do estorno deve ser maior que zero.");
+        }
+
+        CartaoCredito cartao = findCartaoById(cartaoId);
+        Categoria categoria = categoriaRepository.findById(categoriaId)
+                .orElseThrow(() -> new ResourceNotFoundException("Categoria", categoriaId));
+
+        LocalDate dataEstorno = data != null ? data : dateProvider.now();
+        BigDecimal valorNegativo = valorAbsoluto.negate();
+
+        Transacao transacao = Transacao.builder()
+                .descricao(descricao)
+                .valor(valorNegativo)
+                .data(dataEstorno)
+                .tipo(TipoTransacao.DESPESA)
+                .status(StatusTransacao.PENDENTE)
+                .categoria(categoria)
+                .numeroParcelas(1)
+                .observacao("Estorno / crédito na fatura do cartão " + cartao.getBandeira())
+                .build();
+        transacao.setTenantId(tenantId);
+
+        Lancamento credito = Lancamento.builder()
+                .conta(cartao.getConta())
+                .valor(valorAbsoluto)
+                .direcao(DirecaoLancamento.CREDITO)
+                .descricao("Estorno cartão: " + descricao)
+                .build();
+        transacao.addLancamento(credito);
+        transacao = transacaoRepository.save(transacao);
+
+        LocalDate vencimentoBase;
+        if (mesFatura != null) {
+            int dia = Math.min(cartao.getDiaVencimento(), mesFatura.lengthOfMonth());
+            vencimentoBase = mesFatura.atDay(dia);
+        } else {
+            vencimentoBase = calcularDataVencimentoFatura(dataEstorno, cartao.getDiaFechamento(), cartao.getDiaVencimento());
+        }
+        java.time.YearMonth alvo = java.time.YearMonth.from(vencimentoBase);
+        FaturaCartao fatura = obterFaturaParaLancamento(cartao, alvo.getMonthValue(), alvo.getYear());
+
+        Parcela parcela = Parcela.builder()
+                .transacao(transacao)
+                .numeroParcela(1)
+                .totalParcelas(1)
+                .valorParcela(valorNegativo)
+                .dataVencimento(fatura.getDataVencimento())
+                .paga(false)
+                .build();
+        fatura.adicionarParcela(parcela);
+        faturaRepository.save(fatura);
+
+        log.info("[tenant={}] Estorno registrado no cartão {}: transacao={} valor=-{} fatura={}/{}",
+                tenantId, cartao.getBandeira(), transacao.getId(), valorAbsoluto,
+                fatura.getMesReferencia(), fatura.getAnoReferencia());
+
+        return toFaturaResponse(fatura);
+    }
+
+    /**
      * Edita uma compra no cartão já existente.
      * Remove as parcelas antigas das faturas e redistribui as novas parcelas,
      * mantendo a MESMA transação (não cria uma nova).
@@ -276,15 +430,27 @@ public class CartaoCreditoService {
      */
     private FaturaCartao distribuirParcelas(Transacao transacao, CartaoCredito cartao,
                                             BigDecimal valorTotal, int numParcelas, LocalDate dataCompra) {
-        BigDecimal valorParcela = valorTotal
-                .divide(BigDecimal.valueOf(numParcelas), 2, RoundingMode.HALF_UP);
-
         LocalDate dataVencimentoBase = calcularDataVencimentoFatura(dataCompra, cartao.getDiaFechamento(), cartao.getDiaVencimento());
+        return distribuirParcelasInterno(transacao, cartao, valorTotal, numParcelas, 1, null, dataVencimentoBase);
+    }
+
+    /**
+     * Núcleo da distribuição. Cria as parcelas de {@code parcelaInicial} até {@code numParcelas},
+     * a primeira na fatura de {@code dataVencimentoBase}. Se {@code valorParcelaFixo} for nulo,
+     * divide o total igualmente (ajustando a última); caso contrário usa o valor exato em todas.
+     */
+    private FaturaCartao distribuirParcelasInterno(Transacao transacao, CartaoCredito cartao,
+                                                   BigDecimal valorTotal, int numParcelas, int parcelaInicial,
+                                                   BigDecimal valorParcelaFixo, LocalDate dataVencimentoBase) {
+        int qtd = numParcelas - parcelaInicial + 1;
+        BigDecimal valorParcela = valorParcelaFixo != null
+                ? valorParcelaFixo
+                : valorTotal.divide(BigDecimal.valueOf(qtd), 2, RoundingMode.HALF_UP);
 
         FaturaCartao primeiraFatura = null;
         java.time.YearMonth ultimaFatura = null;
 
-        for (int i = 0; i < numParcelas; i++) {
+        for (int i = 0; i < qtd; i++) {
             java.time.YearMonth alvo = java.time.YearMonth.from(dataVencimentoBase.plusMonths(i));
             // Nunca permite duas parcelas na mesma fatura: a próxima sempre vem depois da anterior
             if (ultimaFatura != null && !alvo.isAfter(ultimaFatura)) {
@@ -297,14 +463,14 @@ public class CartaoCreditoService {
 
             // Ajusta última parcela para cobrir diferença de arredondamento
             BigDecimal valorEstaParcela = valorParcela;
-            if (i == numParcelas - 1) {
-                BigDecimal jaDistribuido = valorParcela.multiply(BigDecimal.valueOf(numParcelas - 1L));
+            if (valorParcelaFixo == null && i == qtd - 1) {
+                BigDecimal jaDistribuido = valorParcela.multiply(BigDecimal.valueOf(qtd - 1L));
                 valorEstaParcela = valorTotal.subtract(jaDistribuido);
             }
 
             Parcela parcela = Parcela.builder()
                     .transacao(transacao)
-                    .numeroParcela(i + 1)
+                    .numeroParcela(parcelaInicial + i)
                     .totalParcelas(numParcelas)
                     .valorParcela(valorEstaParcela)
                     .dataVencimento(fatura.getDataVencimento())
