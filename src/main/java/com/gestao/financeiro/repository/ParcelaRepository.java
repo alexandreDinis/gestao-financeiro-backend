@@ -18,6 +18,27 @@ public interface ParcelaRepository extends JpaRepository<Parcela, Long> {
 
     List<Parcela> findByTransacaoId(Long transacaoId);
 
+    /**
+     * Candidatas à conciliação da Caixa de Entrada: parcelas de compras ativas de um cartão
+     * cujo valor bate com o item importado (tolerância informada pelo chamador).
+     */
+    @Query("""
+        SELECT p FROM Parcela p
+        JOIN FETCH p.transacao t
+        JOIN p.fatura f
+        WHERE p.tenantId = :tenantId
+          AND f.cartao.id = :cartaoId
+          AND p.valorParcela BETWEEN :valorMin AND :valorMax
+          AND t.deletedAt IS NULL
+          AND t.status <> 'CANCELADO'
+        ORDER BY t.data DESC, p.numeroParcela ASC
+    """)
+    List<Parcela> findCandidatasConciliacaoCartao(
+            @Param("tenantId") Long tenantId,
+            @Param("cartaoId") Long cartaoId,
+            @Param("valorMin") BigDecimal valorMin,
+            @Param("valorMax") BigDecimal valorMax);
+
     List<Parcela> findByFaturaId(Long faturaId);
 
     @Query("""

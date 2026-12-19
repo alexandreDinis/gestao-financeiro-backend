@@ -16,6 +16,17 @@ import java.util.Optional;
 
 public interface ItemImportadoRepository extends JpaRepository<ItemImportado, Long> {
 
+    /** Indica se a parcela de cartão já foi conciliada com outro item da Caixa de Entrada. */
+    @Query(value = """
+        SELECT COUNT(1) > 0 FROM item_importado
+        WHERE tenant_id = :tenantId AND parcela_id = :parcelaId
+          AND status IN ('CONCILIADO', 'APROVADO') AND deleted_at IS NULL
+    """, nativeQuery = true)
+    boolean existsParcelaJaConciliada(
+            @Param("tenantId") Long tenantId,
+            @Param("parcelaId") Long parcelaId
+    );
+
     @Query(value = """
         SELECT COUNT(1) > 0 FROM item_importado
         WHERE tenant_id = :tenantId AND provedor = :provedor AND id_externo = :idExterno
