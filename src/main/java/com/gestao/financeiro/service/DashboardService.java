@@ -176,8 +176,12 @@ public class DashboardService {
             }
         }
 
-        // Despesas = apenas transações PAGAS em contas não-cartão (saídas reais do mês)
-        // Parcelas de cartão NÃO são incluídas aqui — elas aparecem em "Contas a Pagar"
+        // Despesas = saídas pagas em contas não-cartão + todas as parcelas de cartão que vencem no mês
+        // (mesma regra de verdade do Relatório — pagar a fatura nunca remove o gasto do mês)
+        BigDecimal parcelasCartao = parcelaRepository.somarTodasParcelasCartaoPorVencimento(inicio, fim);
+        if (parcelasCartao != null) {
+            despesas = despesas.add(parcelasCartao);
+        }
 
         return new ResumoMes(receitas, despesas, receitas.subtract(despesas));
     }
@@ -191,9 +195,9 @@ public class DashboardService {
         LocalDate fimAnt    = hoje.minusMonths(1).with(TemporalAdjusters.lastDayOfMonth());
 
         BigDecimal recAnt  = lancamentoRepository.somarTotalCreditosPeriodo(inicioAnt, fimAnt);
-        // Débitos sem cartão + parcelas do período (impacto real)
+        // Débitos sem cartão + todas as parcelas de cartão que vencem no período (mesma regra do Relatório)
         BigDecimal despAnt = lancamentoRepository.somarTotalDebitosPeriodoSemCartao(inicioAnt, fimAnt)
-                .add(parcelaRepository.somarParcelasPorVencimento(inicioAnt, fimAnt));
+                .add(parcelaRepository.somarTodasParcelasCartaoPorVencimento(inicioAnt, fimAnt));
 
         return new ComparativoMes(
                 mesAtual.receitas(), recAnt,  variacaoPct(recAnt,  mesAtual.receitas()),
@@ -303,9 +307,9 @@ public class DashboardService {
             LocalDate fim    = ref.with(TemporalAdjusters.lastDayOfMonth());
 
             BigDecimal rec  = lancamentoRepository.somarTotalCreditosPeriodo(inicio, fim);
-            // Débitos sem cartão + parcelas do período (impacto real)
+            // Débitos sem cartão + todas as parcelas de cartão que vencem no período (pagas ou não)
             BigDecimal desp = lancamentoRepository.somarTotalDebitosPeriodoSemCartao(inicio, fim)
-                    .add(parcelaRepository.somarParcelasPorVencimento(inicio, fim));
+                    .add(parcelaRepository.somarTodasParcelasCartaoPorVencimento(inicio, fim));
             String label = capitalize(Month.of(ref.getMonthValue())
                     .getDisplayName(TextStyle.SHORT, Locale.forLanguageTag("pt-BR")));
 

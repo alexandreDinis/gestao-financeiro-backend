@@ -95,10 +95,17 @@ public class RelatorioService {
                     org.springframework.data.domain.Pageable.unpaged()).getContent();
 
             for (Conta conta : contas) {
+                if (conta.getTipo() == com.gestao.financeiro.entity.enums.TipoConta.CARTAO_CREDITO) {
+                    continue;
+                }
                 receitas = receitas.add(
                         lancamentoRepository.somarCreditosPorContaEPeriodo(conta.getId(), inicio, fim));
                 despesas = despesas.add(
                         lancamentoRepository.somarDebitosPorContaEPeriodo(conta.getId(), inicio, fim));
+            }
+            BigDecimal parcelasCartao = parcelaRepository.somarTodasParcelasCartaoPorVencimento(inicio, fim);
+            if (parcelasCartao != null) {
+                despesas = despesas.add(parcelasCartao);
             }
 
             resultado.add(new FluxoMensalResponse(
