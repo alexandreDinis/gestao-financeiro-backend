@@ -1,0 +1,9 @@
+[Unit]
+Description=Backup diário do PostgreSQL do Gestão Financeira
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/financeiro/backup-db.sh
+Nice=10
