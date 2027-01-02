@@ -88,6 +88,18 @@ public class AgenteBridgeService {
     private final LoteAprovacaoItemRepository loteItemRepository;
     private final ContextoIaBuilder contextoIaBuilder;
     private final AuditoriaService auditoriaService;
+    private final TransacaoRepository transacaoRepository;
+    private final TransacaoRecorrenteRepository recorrenteRepository;
+    private final MetaFinanceiraRepository metaRepository;
+
+    private final java.util.Map<String, Object> idempotencyCache = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, Object> eldest) {
+                    return size() > 500;
+                }
+            }
+    );
 
     @Transactional
     public List<SincronizacaoExecucaoResponse> dispararSincronizacao(Long conexaoIdOpcional) {
@@ -350,6 +362,182 @@ public class AgenteBridgeService {
                 alvo + ";novos=" + resp.itensNovos() + ";duplicados=" + resp.itensDuplicados()
         );
         return resp;
+    }
+
+    public Map<String, Object> listarSaldos() {
+        requireAnyScope("SALDOS_LER", "RESUMO_LER");
+        Long tenantId = requireTenant();
+        List<Map<String, Object>> contas = contaRepository.findAll().stream()
+                .filter(c -> tenantId.equals(c.getTenantId()) && Boolean.TRUE.equals(c.getAtiva()))
+                .map(c -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", c.getId());
+                    m.put("nome", c.getNome());
+                    m.put("tipo", c.getTipo() != null ? c.getTipo().name() : null);
+                    m.put("saldoAtual", contaRepository.calcularSaldo(c.getId()));
+                    m.put("dataUltimaConciliacao", c.getDataUltimaConciliacao());
+                    return m;
+                }).toList();
+
+        auditoriaService.registrarComAssistente(
+                "AGENTE_SALDOS_LIDOS", "ASSISTENTE_SETE", currentTokenId(),
+                "CONTA", null, "contas=" + contas.size()
+        );
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("contas", contas);
+        return out;
+    }
+
+    public List<Map<String, Object>> listarLancamentos(int limite) {
+        requireAnyScope("LANCAMENTOS_LER", "RESUMO_LER");
+        Long tenantId = requireTenant();
+        int safeLimit = Math.max(1, Math.min(100, limite));
+        List<Map<String, Object>> list = transacaoRepository
+                .findUltimasTransacoes(tenantId, org.springframework.data.domain.PageRequest.of(0, safeLimit))
+                .stream()
+                .map(t -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", t.getId());
+                    m.put("data", t.getData());
+                    m.put("descricao", t.getDescricao());
+                    m.put("valor", t.getValor());
+                    m.put("tipo", t.getTipo() != null ? t.getTipo().name() : null);
+                    m.put("status", t.getStatus() != null ? t.getStatus().name() : null);
+                    m.put("categoria", t.getCategoria() != null ? t.getCategoria().getNome() : null);
+                    return m;
+                }).toList();
+
+        auditoriaService.registrarComAssistente(
+                "AGENTE_LANCAMENTOS_LIDOS", "ASSISTENTE_SETE", currentTokenId(),
+                "TRANSACAO", null, "itens=" + list.size()
+        );
+        return list;
+    }
+
+    public List<Map<String, Object>> listarRecorrencias() {
+        requireAnyScope("RECORRENCIAS_LER", "RESUMO_LER");
+        Long tenantId = requireTenant();
+        List<Map<String, Object>> list = recorrenteRepository.findByAtivaTrueAndTenantId(tenantId).stream()
+                .map(r -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", r.getId());
+                    m.put("descricao", r.getDescricao());
+                    m.put("valor", r.getValor());
+                    m.put("valorVariavel", r.getValorVariavel());
+                    m.put("tipo", r.getTipo() != null ? r.getTipo().name() : null);
+                    m.put("diaVencimento", r.getDiaVencimento());
+                    m.put("categoria", r.getCategoria() != null ? r.getCategoria().getNome() : null);
+                    return m;
+                }).toList();
+
+        auditoriaService.registrarComAssistente(
+                "AGENTE_RECORRENCIAS_LIDAS", "ASSISTENTE_SETE", currentTokenId(),
+                "RECORRENCIA", null, "itens=" + list.size()
+        );
+        return list;
+    }
+
+    public List<Map<String, Object>> listarMetas() {
+        requireAnyScope("METAS_LER", "RESUMO_LER");
+        Long tenantId = requireTenant();
+        List<Map<String, Object>> list = metaRepository.findAllAtivas().stream()
+                .filter(meta -> tenantId.equals(meta.getTenantId()))
+                .map(meta -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", meta.getId());
+                    m.put("nome", meta.getNome());
+                    m.put("valorAlvo", meta.getValorAlvo());
+                    m.put("valorAtual", meta.getValorAtual());
+                    m.put("prazo", meta.getPrazo());
+                    m.put("tipoMeta", meta.getTipoMeta() != null ? meta.getTipoMeta().name() : null);
+                    return m;
+                }).toList();
+
+        auditoriaService.registrarComAssistente(
+                "AGENTE_METAS_LIDAS", "ASSISTENTE_SETE", currentTokenId(),
+                "META", null, "itens=" + list.size()
+        );
+        return list;
+    }
+
+    public Map<String, Object> verificarSaude() {
+        requireAnyScope("SAUDE_LER", "RESUMO_LER", "INBOX_LER");
+        Long tenantId = requireTenant();
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        List<String> escopos = auth == null ? List.of() : auth.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .filter(a -> a.startsWith("SCOPE_"))
+                .map(a -> a.substring(6))
+                .sorted()
+                .toList();
+
+        long pendentes = itemRepository.countByTenantIdAndStatusAndDeletedAtIsNull(
+                tenantId, StatusItemImportado.PENDENTE);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", "OK");
+        out.put("somenteLeituraFinanceira", true);
+        out.put("escopos", escopos);
+        out.put("caixaEntradaPendentes", pendentes);
+        out.put("timestamp", java.time.Instant.now().toString());
+        return out;
+    }
+
+    /**
+     * Simulação (dry-run) / idempotência para operações de sugestão e rascunho da Ponte do Sete.
+     */
+    @SuppressWarnings("unchecked")
+    public <T> T executarComIdempotencia(String idempotencyKey, java.util.function.Supplier<T> action) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return action.get();
+        }
+        String cacheKey = currentTokenId() + ":" + idempotencyKey.trim();
+        Object cached = idempotencyCache.get(cacheKey);
+        if (cached != null) {
+            return (T) cached;
+        }
+        T result = action.get();
+        idempotencyCache.put(cacheKey, result);
+        return result;
+    }
+
+    public Map<String, Object> simularSugestao(Long itemId, SugerirItemRequest req) {
+        requireScope("INBOX_SUGERIR");
+        Long tenantId = requireTenant();
+        ItemImportado item = itemRepository.findDetailedByIdAndTenantId(itemId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Item da Caixa de Entrada", itemId));
+        if (item.getStatus() != StatusItemImportado.PENDENTE) {
+            throw new BusinessException("Somente itens PENDENTES podem receber sugestão do assistente.");
+        }
+        auditoriaService.registrarComAssistente(
+                "AGENTE_SUGESTAO_DRY_RUN", "ASSISTENTE_SETE", currentTokenId(),
+                "ITEM_IMPORTADO", itemId, "dryRun=true"
+        );
+        Map<String, Object> preview = new LinkedHashMap<>();
+        preview.put("dryRun", true);
+        preview.put("itemId", item.getId());
+        preview.put("acaoSugerida", req != null && req.acaoSugerida() != null ? req.acaoSugerida().name() : "CATEGORIZAR");
+        preview.put("categoriaId", req != null ? req.categoriaId() : null);
+        preview.put("contaDestinoId", req != null ? req.contaDestinoId() : null);
+        preview.put("mantemStatusPendente", true);
+        return preview;
+    }
+
+    public Map<String, Object> simularLote(PrepararLoteRequest req) {
+        requireScope("INBOX_PREPARAR_LOTE");
+        if (req == null || req.itens() == null || req.itens().isEmpty()) {
+            throw new BusinessException("Informe ao menos um item para montar o lote de revisão.");
+        }
+        auditoriaService.registrarComAssistente(
+                "AGENTE_LOTE_DRY_RUN", "ASSISTENTE_SETE", currentTokenId(),
+                "LOTE_ASSISTENTE", null, "dryRun=true;itens=" + req.itens().size()
+        );
+        Map<String, Object> preview = new LinkedHashMap<>();
+        preview.put("dryRun", true);
+        preview.put("titulo", req.titulo());
+        preview.put("totalItensRecebidos", req.itens().size());
+        preview.put("statusPrevisto", StatusLoteAssistente.AGUARDANDO_REVISAO.name());
+        return preview;
     }
 
     private void requireScope(String scope) {

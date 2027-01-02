@@ -9,7 +9,25 @@ spring:
     hibernate:
       ddl-auto: validate
     show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
 
   h2:
     console:
       enabled: false
+
+server:
+  forward-headers-strategy: framework
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: WARN
