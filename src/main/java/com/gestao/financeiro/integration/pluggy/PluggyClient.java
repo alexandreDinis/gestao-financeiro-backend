@@ -163,6 +163,12 @@ public class PluggyClient {
                     JsonNode ccMeta = tx.path("creditCardMetadata");
                     Integer instNum = ccMeta.hasNonNull("installmentNumber") ? ccMeta.get("installmentNumber").asInt() : null;
                     Integer totalInst = ccMeta.hasNonNull("totalInstallments") ? ccMeta.get("totalInstallments").asInt() : null;
+                    BigDecimal totalAmt = null;
+                    if (ccMeta.hasNonNull("totalAmount")) {
+                        try {
+                            totalAmt = new BigDecimal(ccMeta.get("totalAmount").asText()).abs();
+                        } catch (NumberFormatException ignored) {}
+                    }
 
                     all.add(new PluggyDtos.PluggyTransaction(
                             textOrNull(tx, "id"),
@@ -173,7 +179,8 @@ public class PluggyClient {
                             textOrNull(tx, "status"),
                             textOrNull(tx, "category"),
                             instNum,
-                            totalInst
+                            totalInst,
+                            totalAmt
                     ));
                 }
             }

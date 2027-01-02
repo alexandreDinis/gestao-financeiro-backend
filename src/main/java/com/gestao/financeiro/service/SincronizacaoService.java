@@ -238,7 +238,10 @@ public class SincronizacaoService {
 
         TipoMovimentoImportado tipoMov = StagingNormalizer.inferirTipoMovimento(tx.description(), tx.amount(), isCartao);
         String idExt = (tx.id() != null && !tx.id().isBlank()) ? "PLUGGY:" + tx.id().trim() : null;
-        String resumo = "{\"fonte\":\"PLUGGY\",\"status\":\"" + safe(tx.status()) + "\",\"catExt\":\"" + safe(tx.category()) + "\"}";
+        String totalAmtJson = (tx.totalAmount() != null && tx.totalAmount().compareTo(java.math.BigDecimal.ZERO) > 0)
+                ? ",\"totalAmount\":" + tx.totalAmount().toPlainString()
+                : "";
+        String resumo = "{\"fonte\":\"PLUGGY\",\"status\":\"" + safe(tx.status()) + "\",\"catExt\":\"" + safe(tx.category()) + "\"" + totalAmtJson + "}";
 
         return new ImportedRawTransaction(
                 idExt,
