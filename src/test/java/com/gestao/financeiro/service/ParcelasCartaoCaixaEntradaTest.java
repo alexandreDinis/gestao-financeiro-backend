@@ -946,4 +946,47 @@ class ParcelasCartaoCaixaEntradaTest {
                 new BigDecimal("118.48"), 4, 1, LocalDate.of(2027, 1, 1), null);
         verify(cartaoCreditoServiceMock, never()).comprar(any());
     }
+
+    @Test
+    @DisplayName("31. Sync Pluggy com parcelas enriquece item PENDENTE já importado via CSV sem duplicar")
+    void syncPluggyEnriqueceItemCsvSemDuplicar() {
+        ItemImportado existenteCsv = novoItemCartao(301L, "MERCADO PAGO LOJA", LocalDate.of(2027, 1, 1),
+                new BigDecimal("-118.48"), null, null);
+        existenteCsv.setProvedor(ProvedorConexao.CSV);
+        existenteCsv.setStatus(StatusItemImportado.PENDENTE);
+
+        String hash = com.gestao.financeiro.integration.parser.StagingNormalizer.calcularHashConteudo(
+                "CARTAO:" + CARTAO_ID, LocalDate.of(2027, 1, 1), new BigDecimal("-118.48"), "MERCADO PAGO LOJA", 1);
+
+        when(itemRepository.existsByTenantIdAndProvedorAndIdExternoIgnoreSoftDelete(
+                eq(TENANT_ID), eq("PLUGGY"), eq("PLUGGY:tx-mp-1"))).thenReturn(false);
+        when(itemRepository.existsByTenantIdAndHashConteudoIgnoreSoftDelete(eq(TENANT_ID), eq(hash))).thenReturn(true);
+        when(itemRepository.findFirstByTenantIdAndHashConteudoAndStatusAndDeletedAtIsNull(
+                eq(TENANT_ID), eq(hash), eq(StatusItemImportado.PENDENTE)))
+                .thenReturn(Optional.of(existenteCsv));
+        when(itemRepository.save(any(ItemImportado.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var rawPluggy = new com.gestao.financeiro.integration.parser.ImportedRawTransaction(
+                "PLUGGY:tx-mp-1",
+                LocalDate.of(2027, 1, 1),
+                "MERCADO PAGO LOJA",
+                new BigDecimal("-118.48"),
+                TipoMovimentoImportado.CARTAO,
+                1,
+                4,
+                "{\"fonte\":\"PLUGGY\",\"totalAmount\":473.92}"
+        );
+
+        var res = caixaEntradaService.ingerirTransacoesBrutas(
+                TENANT_ID, ProvedorConexao.PLUGGY, "CARTAO:" + CARTAO_ID,
+                null, cartao, null, null, null, List.of(rawPluggy)
+        );
+
+        assertEquals(0, res.itensNovos(), "Não deve duplicar item já importado via CSV");
+        assertEquals(1, res.itensDuplicados());
+        assertEquals(1, existenteCsv.getParcelaAtual());
+        assertEquals(4, existenteCsv.getTotalParcelas());
+        assertTrue(existenteCsv.getPayloadResumo().contains("\"totalAmount\":473.92"));
+        verify(itemRepository).save(existenteCsv);
+    }
 }
