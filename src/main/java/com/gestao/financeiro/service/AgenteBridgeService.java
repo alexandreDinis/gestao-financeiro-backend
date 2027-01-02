@@ -485,7 +485,10 @@ public class AgenteBridgeService {
 
     /**
      * Simulação (dry-run) / idempotência para operações de sugestão e rascunho da Ponte do Sete.
+     * Precisa de readOnly = false porque a lambda executada pelo controller (importarConteudo,
+     * sugerirItem, prepararLote) roda dentro desta transação e faz INSERT/UPDATE.
      */
+    @Transactional(readOnly = false)
     @SuppressWarnings("unchecked")
     public <T> T executarComIdempotencia(String idempotencyKey, java.util.function.Supplier<T> action) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
