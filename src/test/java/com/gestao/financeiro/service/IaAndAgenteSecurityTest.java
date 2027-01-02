@@ -86,4 +86,13 @@ class IaAndAgenteSecurityTest {
         // Outro token tem janela independente
         assertTrue(limiter.allow(20L));
     }
+
+    @Test
+    void executarComIdempotenciaPermiteEscrita() throws NoSuchMethodException {
+        var method = AgenteBridgeService.class.getMethod(
+                "executarComIdempotencia", String.class, java.util.function.Supplier.class);
+        var tx = method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertNotNull(tx, "executarComIdempotencia deve ter @Transactional explícito para não herdar readOnly=true da classe");
+        assertFalse(tx.readOnly(), "executarComIdempotencia deve permitir escrita (readOnly=false)");
+    }
 }
