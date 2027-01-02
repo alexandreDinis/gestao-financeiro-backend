@@ -51,6 +51,9 @@ public class CsvImportParser {
         int descCol = findColumn(headerCols, "descricao", "descrição", "title", "memo", "historico", "histórico", "estabelecimento", "lancamento", "lançamento");
         int amountCol = findColumn(headerCols, "valor", "amount", "value", "quantia", "total");
         int idCol = findColumn(headerCols, "identificador", "id", "fitid", "codigo", "código");
+        int parcelaAtualCol = findColumn(headerCols, "parcela atual", "parcela_atual", "installmentnumber", "installment number", "installment", "num parcela");
+        int totalParcelasCol = findColumn(headerCols, "total parcelas", "total_parcelas", "totalinstallments", "total installments", "qtd parcelas", "parcelas");
+        int valorTotalCol = findColumn(headerCols, "valor total", "valor_total", "totalamount", "total amount", "valor compra");
 
         // Fallback posicional clássico (Data, Descrição, Valor)
         if (dateCol < 0 && descCol < 0 && amountCol < 0 && headerCols.size() >= 3) {
@@ -63,7 +66,8 @@ public class CsvImportParser {
         }
 
         // Lê primeiro as linhas válidas para detectar automaticamente a convenção de sinal de faturas de cartão
-        record ParsedLine(int lineNumber, LocalDate data, String descricao, BigDecimal valor, String idExterno) {}
+        record ParsedLine(int lineNumber, LocalDate data, String descricao, BigDecimal valor, String idExterno,
+                          Integer parcelaAtual, Integer totalParcelas, BigDecimal valorTotal) {}
         List<ParsedLine> parsedLines = new ArrayList<>();
         int positivos = 0;
         int negativos = 0;
@@ -92,7 +96,14 @@ public class CsvImportParser {
                     : null;
 
             String descricao = rawDesc.isBlank() ? "Lançamento CSV #" + i : rawDesc;
-            parsedLines.add(new ParsedLine(i + 1, data, descricao, valor, idExterno));
+            Integer pAtual = (parcelaAtualCol >= 0 && parcelaAtualCol < cols.size())
+                    ? parseIntSafe(cols.get(parcelaAtualCol)) : null;
+            Integer pTotal = (totalParcelasCol >= 0 && totalParcelasCol < cols.size())
+                    ? parseIntSafe(cols.get(totalParcelasCol)) : null;
+            BigDecimal vTotal = (valorTotalCol >= 0 && valorTotalCol < cols.size())
+                    ? parseAmount(cols.get(valorTotalCol)) : null;
+            if (vTotal != null) vTotal = vTotal.abs();
+            parsedLines.add(new ParsedLine(i + 1, data, descricao, valor, idExterno, pAtual, pTotal, vTotal));
         }
 
         if (parsedLines.isEmpty()) {
@@ -110,8 +121,17 @@ public class CsvImportParser {
         List<ImportedRawTransaction> result = new ArrayList<>();
         for (ParsedLine pl : parsedLines) {
             BigDecimal valor = invertCardSign ? pl.valor().negate() : pl.valor();
-            int[] parcela = StagingNormalizer.detectarParcela(pl.descricao());
+            Integer pAtual = pl.parcelaAtual();
+            Integer pTotal = pl.totalParcelas();
+            if (pAtual == null || pTotal == null || pTotal < 2 || pAtual < 1 || pAtual > pTotal) {
+                int[] parcela = StagingNormalizer.detectarParcela(pl.descricao());
+                pAtual = parcela != null ? parcela[0] : null;
+                pTotal = parcela != null ? parcela[1] : null;
+            }
             TipoMovimentoImportado tipoMov = StagingNormalizer.inferirTipoMovimento(pl.descricao(), valor, isCartao);
+            String totalAmtJson = (pl.valorTotal() != null && pl.valorTotal().compareTo(BigDecimal.ZERO) > 0)
+                    ? ",\"totalAmount\":" + pl.valorTotal().toPlainString()
+                    : "";
 
             result.add(new ImportedRawTransaction(
                     pl.idExterno(),
@@ -119,9 +139,9 @@ public class CsvImportParser {
                     pl.descricao(),
                     valor,
                     tipoMov,
-                    parcela != null ? parcela[0] : null,
-                    parcela != null ? parcela[1] : null,
-                    "{\"fonte\":\"CSV\",\"linha\":" + pl.lineNumber() + "}"
+                    pAtual,
+                    pTotal,
+                    "{\"fonte\":\"CSV\",\"linha\":" + pl.lineNumber() + totalAmtJson + "}"
             ));
         }
 
@@ -201,6 +221,18 @@ public class CsvImportParser {
         }
         try {
             return new BigDecimal(s);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private Integer parseIntSafe(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String digits = raw.trim().replaceAll("[^0-9]", "");
+        if (digits.isEmpty()) return null;
+        try {
+            int val = Integer.parseInt(digits);
+            return val > 0 ? val : null;
         } catch (NumberFormatException e) {
             return null;
         }

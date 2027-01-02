@@ -138,8 +138,8 @@ class PluggySyncServiceTest {
         when(conexaoService.mapearStatusPluggy("UPDATED", "SUCCESS")).thenReturn(StatusConexao.ATIVA);
         when(vinculoRepository.findByConexaoId(10L)).thenReturn(List.of(vinculo));
         when(pluggyClient.listarTransacoes(eq("acc-ext-1"), any(), any())).thenReturn(List.of(
-                new PluggyDtos.PluggyTransaction("tx-1", LocalDate.of(2026, 12, 18), "ASSAI", new BigDecimal("-120.00"), "DEBIT", "POSTED", null, null, null),
-                new PluggyDtos.PluggyTransaction("tx-2", LocalDate.of(2026, 12, 17), "IFOOD", new BigDecimal("-45.00"), "DEBIT", "POSTED", null, null, null)
+                new PluggyDtos.PluggyTransaction("tx-1", LocalDate.of(2026, 12, 18), "ASSAI", new BigDecimal("-120.00"), "DEBIT", "POSTED", null, null, null, null),
+                new PluggyDtos.PluggyTransaction("tx-2", LocalDate.of(2026, 12, 17), "IFOOD", new BigDecimal("-45.00"), "DEBIT", "POSTED", null, null, null, null)
         ));
         when(caixaEntradaService.ingerirTransacoesBrutas(
                 eq(2L), eq(ProvedorConexao.PLUGGY), eq("CONTA:3"), any(), isNull(), eq(conexao), eq(vinculo), any(), anyList()

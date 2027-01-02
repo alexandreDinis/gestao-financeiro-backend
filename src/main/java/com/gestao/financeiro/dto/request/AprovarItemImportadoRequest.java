@@ -19,5 +19,9 @@ public record AprovarItemImportadoRequest(
         /** "PARCELADA" (padrão quando a linha tem N/M) ou "UNICA" (registra só esta linha como 1x). */
         String modoParcelamento,
         /** Mês da fatura (yyyy-MM) em que ESTA parcela vence; opcional. */
-        String mesFatura
+        String mesFatura,
+        /** Número da parcela atual informado manualmente (default 1 quando o usuário parcela na tela). */
+        Integer parcelaAtual,
+        /** Se true e parcelas > 1, trata valorFinal/valorOriginal como valor de CADA parcela e gera parcelas futuras completas. */
+        Boolean valorInformadoEhParcela
 ) {}

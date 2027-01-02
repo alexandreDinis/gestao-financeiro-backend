@@ -17,6 +17,7 @@ public record ItemImportadoResponse(
         TipoMovimentoImportado tipoMovimento,
         Integer parcelaAtual,
         Integer totalParcelas,
+        BigDecimal valorTotalCompra,
         StatusItemImportado status,
         AcaoStaging acaoSugerida,
         OrigemSugestaoStaging origemSugestao,

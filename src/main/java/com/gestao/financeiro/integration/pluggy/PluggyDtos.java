@@ -36,7 +36,8 @@ public final class PluggyDtos {
             String status,    // POSTED, PENDING
             String category,
             Integer installmentNumber,
-            Integer totalInstallments
+            Integer totalInstallments,
+            BigDecimal totalAmount
     ) {}
 
     public record PluggyInvestment(
