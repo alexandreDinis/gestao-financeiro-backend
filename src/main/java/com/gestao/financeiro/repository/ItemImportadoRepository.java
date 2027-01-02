@@ -117,4 +117,10 @@ public interface ItemImportadoRepository extends JpaRepository<ItemImportado, Lo
     long countConciliacoesETransferencias(@Param("tenantId") Long tenantId);
 
     List<ItemImportado> findByTenantIdAndStatusAndDeletedAtIsNull(Long tenantId, StatusItemImportado status);
+
+    Optional<ItemImportado> findFirstByTenantIdAndHashConteudoAndStatusAndDeletedAtIsNull(
+            Long tenantId,
+            String hashConteudo,
+            StatusItemImportado status
+    );
 }

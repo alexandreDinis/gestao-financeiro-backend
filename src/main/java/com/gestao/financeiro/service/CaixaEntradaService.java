@@ -201,6 +201,31 @@ public class CaixaEntradaService {
 
             if (existeExt || existeHash) {
                 duplicados++;
+                // Se já existe um item PENDENTE com o mesmo conteúdo (ex.: importado via CSV/Passport sem parcelas)
+                // e a nova fonte (ex.: sync interna Pluggy) trouxer parcelas/valor total, enriquece o item sem duplicar.
+                boolean temParcelaNova = raw.totalParcelas() != null && raw.totalParcelas() > 1
+                        && raw.parcelaAtual() != null && raw.parcelaAtual() >= 1;
+                if (temParcelaNova && existeHash) {
+                    itemRepository.findFirstByTenantIdAndHashConteudoAndStatusAndDeletedAtIsNull(
+                            tenantId, hashConteudo, StatusItemImportado.PENDENTE
+                    ).ifPresent(existente -> {
+                        boolean semParcela = existente.getTotalParcelas() == null || existente.getTotalParcelas() <= 1
+                                || existente.getParcelaAtual() == null;
+                        if (semParcela) {
+                            existente.setParcelaAtual(raw.parcelaAtual());
+                            existente.setTotalParcelas(raw.totalParcelas());
+                            if (raw.payloadResumoJson() != null && raw.payloadResumoJson().contains("\"totalAmount\"")) {
+                                existente.setPayloadResumo(raw.payloadResumoJson());
+                            }
+                            matchEngine.enriquecerComSugestoes(
+                                    existente, tenantId, regrasAtivas, contasTenant, faturasAbertas, recorrenciasAtivas
+                            );
+                            itemRepository.save(existente);
+                            log.info("[tenant={}] Item pendente id={} enriquecido pela fonte {} com parcela {}/{} (sem duplicar)",
+                                    tenantId, existente.getId(), provedor, raw.parcelaAtual(), raw.totalParcelas());
+                        }
+                    });
+                }
                 continue;
             }
 

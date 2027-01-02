@@ -30,12 +30,14 @@ public class AgenteBridgeController {
 
     private final AgenteBridgeService bridgeService;
 
-    @PostMapping("/conexoes/sincronizar")
+    @PostMapping({"/conexoes/sincronizar", "/sincronizar"})
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ApiResponse<List<SincronizacaoExecucaoResponse>> dispararSync(
-            @RequestParam(required = false) Long conexaoId
+            @RequestParam(required = false) Long conexaoId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
-        return ApiResponse.ok(bridgeService.dispararSincronizacao(conexaoId));
+        return ApiResponse.ok(bridgeService.executarComIdempotencia(
+                idempotencyKey, () -> bridgeService.dispararSincronizacao(conexaoId)));
     }
 
     @GetMapping("/caixa-entrada")

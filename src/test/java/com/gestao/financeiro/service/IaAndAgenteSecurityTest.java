@@ -95,4 +95,15 @@ class IaAndAgenteSecurityTest {
         assertNotNull(tx, "executarComIdempotencia deve ter @Transactional explícito para não herdar readOnly=true da classe");
         assertFalse(tx.readOnly(), "executarComIdempotencia deve permitir escrita (readOnly=false)");
     }
+
+    @Test
+    void bridgeControllerExpoeAliasSincronizar() throws NoSuchMethodException {
+        var method = com.gestao.financeiro.controller.AgenteBridgeController.class
+                .getMethod("dispararSync", Long.class, String.class);
+        var mapping = method.getAnnotation(org.springframework.web.bind.annotation.PostMapping.class);
+        assertNotNull(mapping);
+        var paths = java.util.Arrays.asList(mapping.value());
+        assertTrue(paths.contains("/conexoes/sincronizar"));
+        assertTrue(paths.contains("/sincronizar"));
+    }
 }
