@@ -3,6 +3,7 @@ package com.gestao.financeiro.config;
 import com.gestao.financeiro.security.AgentTokenAuthenticationFilter;
 import com.gestao.financeiro.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -33,6 +34,9 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final AgentTokenAuthenticationFilter agentTokenAuthenticationFilter;
 
+    @Value("${app.cors.allowed-origin-patterns:http://localhost:*,http://127.0.0.1:*,http://192.168.*:*,https://financeiro.tail45a277.ts.net,https://*.ts.net}")
+    private String allowedOriginPatterns;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
@@ -42,11 +46,10 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/api/planos").permitAll() // Listagem pública de planos
-                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
-                .requestMatchers("/actuator/**").permitAll()
+                .requestMatchers("/actuator/health").permitAll()
                 // Ponte Segura do Assistente (Sete): aceita EXCLUSIVAMENTE ROLE_ASSISTANT_LIMITED
                 .requestMatchers("/api/agente/**").hasRole("ASSISTANT_LIMITED")
-                // Todas as demais rotas bloqueiam 403 para ROLE_ASSISTANT_LIMITED (trava estrutural)
+                // Todas as demais rotas (incl. Swagger/API-docs) bloqueiam 403 para ROLE_ASSISTANT_LIMITED e exigem login
                 .anyRequest().access((authentication, context) -> {
                     var authObj = authentication.get();
                     boolean ok = authObj != null
@@ -76,10 +79,14 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*", "http://192.168.*:*"));
+        List<String> patterns = java.util.Arrays.stream(allowedOriginPatterns.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+        configuration.setAllowedOriginPatterns(patterns);
         configuration.setAllowCredentials(true);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "x-tenant-id", "X-Agent-Token"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "x-tenant-id", "X-Agent-Token", "Idempotency-Key"));
         configuration.setExposedHeaders(List.of("Authorization"));
         
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

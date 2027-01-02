@@ -46,19 +46,31 @@ public class AgenteBridgeController {
     }
 
     @PostMapping("/caixa-entrada/{itemId}/sugerir")
-    public ApiResponse<ItemImportadoResponse> sugerir(
+    public ApiResponse<Object> sugerir(
             @PathVariable Long itemId,
+            @RequestParam(required = false, defaultValue = "false") boolean dryRun,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody AgenteBridgeService.SugerirItemRequest request
     ) {
-        return ApiResponse.ok(bridgeService.sugerirItem(itemId, request));
+        if (dryRun) {
+            return ApiResponse.ok(bridgeService.simularSugestao(itemId, request));
+        }
+        return ApiResponse.ok(bridgeService.executarComIdempotencia(
+                idempotencyKey, () -> bridgeService.sugerirItem(itemId, request)));
     }
 
     @PostMapping("/caixa-entrada/lotes")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<AgenteBridgeService.LotePreparadoResponse> prepararLote(
+    public ApiResponse<Object> prepararLote(
+            @RequestParam(required = false, defaultValue = "false") boolean dryRun,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody AgenteBridgeService.PrepararLoteRequest request
     ) {
-        return ApiResponse.created(bridgeService.prepararLote(request));
+        if (dryRun) {
+            return ApiResponse.ok(bridgeService.simularLote(request));
+        }
+        return ApiResponse.created(bridgeService.executarComIdempotencia(
+                idempotencyKey, () -> bridgeService.prepararLote(request)));
     }
 
     @GetMapping("/resumos/{tipo}")
@@ -100,8 +112,37 @@ public class AgenteBridgeController {
 
     @PostMapping(value = "/caixa-entrada/importar-conteudo", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ApiResponse<ImportacaoArquivoResponse> importarConteudo(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody AgenteBridgeService.ImportarConteudoRequest request
     ) {
-        return ApiResponse.ok(bridgeService.importarConteudo(request));
+        return ApiResponse.ok(bridgeService.executarComIdempotencia(
+                idempotencyKey, () -> bridgeService.importarConteudo(request)));
+    }
+
+    @GetMapping("/saldos")
+    public ApiResponse<Map<String, Object>> listarSaldos() {
+        return ApiResponse.ok(bridgeService.listarSaldos());
+    }
+
+    @GetMapping("/lancamentos")
+    public ApiResponse<List<Map<String, Object>>> listarLancamentos(
+            @RequestParam(required = false, defaultValue = "50") int limite
+    ) {
+        return ApiResponse.ok(bridgeService.listarLancamentos(limite));
+    }
+
+    @GetMapping("/recorrencias")
+    public ApiResponse<List<Map<String, Object>>> listarRecorrencias() {
+        return ApiResponse.ok(bridgeService.listarRecorrencias());
+    }
+
+    @GetMapping("/metas")
+    public ApiResponse<List<Map<String, Object>>> listarMetas() {
+        return ApiResponse.ok(bridgeService.listarMetas());
+    }
+
+    @GetMapping("/saude")
+    public ApiResponse<Map<String, Object>> verificarSaude() {
+        return ApiResponse.ok(bridgeService.verificarSaude());
     }
 }

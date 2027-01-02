@@ -39,6 +39,7 @@ public class AgentTokenAuthenticationFilter extends OncePerRequestFilter {
     public static final String ROLE_ASSISTANT_LIMITED = "ROLE_ASSISTANT_LIMITED";
 
     private final TokenAssistenteRepository tokenRepository;
+    private final AgentRateLimiter rateLimiter;
 
     @Override
     protected void doFilterInternal(
@@ -62,6 +63,12 @@ public class AgentTokenAuthenticationFilter extends OncePerRequestFilter {
         }
 
         TokenAssistente token = opt.get();
+        if (!rateLimiter.allow(token.getId())) {
+            response.setStatus(429);
+            response.setContentType("application/json");
+            response.getWriter().write("{\"errors\":[{\"code\":\"RATE_LIMIT_EXCEEDED\",\"message\":\"Limite de requisições por minuto excedido para este token.\"}]}");
+            return;
+        }
         List<SimpleGrantedAuthority> authorities = new ArrayList<>();
         authorities.add(new SimpleGrantedAuthority(ROLE_ASSISTANT_LIMITED));
         if (token.getEscopos() != null) {

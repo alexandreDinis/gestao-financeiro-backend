@@ -25,7 +25,12 @@ public class TokenAssistenteService {
             "INBOX_LER",
             "INBOX_SUGERIR",
             "INBOX_PREPARAR_LOTE",
-            "RESUMO_LER"
+            "RESUMO_LER",
+            "SALDOS_LER",
+            "LANCAMENTOS_LER",
+            "RECORRENCIAS_LER",
+            "METAS_LER",
+            "SAUDE_LER"
     );
 
     public record CriarTokenRequest(

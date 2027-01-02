@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gestao.financeiro.entity.TokenAssistente;
 import com.gestao.financeiro.exception.BusinessException;
 import com.gestao.financeiro.integration.ia.IaProviderGateway;
+import com.gestao.financeiro.security.AgentRateLimiter;
 import com.gestao.financeiro.security.AgentTokenAuthenticationFilter;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
@@ -64,7 +65,25 @@ class IaAndAgenteSecurityTest {
         assertFalse(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("INBOX_APROVAR"));
         assertFalse(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("TRANSACAO_CRIAR"));
         assertFalse(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("PAGAMENTO_EXECUTAR"));
+        assertFalse(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("TRANSACAO_EXCLUIR"));
+        assertFalse(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("CONTA_EDITAR"));
         assertTrue(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("INBOX_SUGERIR"));
         assertTrue(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("RESUMO_LER"));
+        assertTrue(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("SALDOS_LER"));
+        assertTrue(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("LANCAMENTOS_LER"));
+        assertTrue(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("RECORRENCIAS_LER"));
+        assertTrue(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("METAS_LER"));
+        assertTrue(TokenAssistenteService.ESCOPOS_PERMITIDOS.contains("SAUDE_LER"));
+    }
+
+    @Test
+    void rateLimiterBloqueiaExcessoPorToken() {
+        AgentRateLimiter limiter = new AgentRateLimiter(3);
+        assertTrue(limiter.allow(10L));
+        assertTrue(limiter.allow(10L));
+        assertTrue(limiter.allow(10L));
+        assertFalse(limiter.allow(10L), "4a requisição na mesma janela deve ser bloqueada (429)");
+        // Outro token tem janela independente
+        assertTrue(limiter.allow(20L));
     }
 }
