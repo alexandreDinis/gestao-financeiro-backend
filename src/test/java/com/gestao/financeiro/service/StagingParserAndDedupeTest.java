@@ -98,6 +98,17 @@ class StagingParserAndDedupeTest {
         assertEquals(new BigDecimal("-129.90"), cardList.get(0).valor());
         assertEquals(2, cardList.get(0).parcelaAtual());
         assertEquals(10, cardList.get(0).totalParcelas());
+
+        String csvComColunasParcela = """
+                data;descricao;valor;parcela_atual;total_parcelas;valor_total
+                01/01/2027;MERCADO PAGO LOJA;118,48;1;4;473,92
+                """;
+        List<ImportedRawTransaction> pluggyCsv = csvParser.parse(csvComColunasParcela, true);
+        assertEquals(1, pluggyCsv.size());
+        assertEquals(new BigDecimal("-118.48"), pluggyCsv.get(0).valor());
+        assertEquals(1, pluggyCsv.get(0).parcelaAtual());
+        assertEquals(4, pluggyCsv.get(0).totalParcelas());
+        assertTrue(pluggyCsv.get(0).payloadResumoJson().contains("\"totalAmount\":473.92"));
     }
 
     @Test

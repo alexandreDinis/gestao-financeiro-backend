@@ -623,7 +623,7 @@ class ParcelasCartaoCaixaEntradaTest {
 
         AprovarItemImportadoRequest req = new AprovarItemImportadoRequest(
                 AcaoStaging.CATEGORIZAR, CATEGORIA_ID, null, null,
-                null, null, null, null, false, null, "PARCELADA", "2026-12"
+                null, null, null, null, false, null, "PARCELADA", "2026-12", null, null
         );
 
         ItemImportadoResponse resp = caixaEntradaService.aprovar(201L, req);
@@ -646,7 +646,7 @@ class ParcelasCartaoCaixaEntradaTest {
 
         AprovarItemImportadoRequest req = new AprovarItemImportadoRequest(
                 AcaoStaging.CATEGORIZAR, CATEGORIA_ID, null, null,
-                null, null, null, null, false, null, "UNICA", null
+                null, null, null, null, false, null, "UNICA", null, null, null
         );
 
         caixaEntradaService.aprovar(202L, req);
@@ -670,7 +670,7 @@ class ParcelasCartaoCaixaEntradaTest {
 
         AprovarItemImportadoRequest req = new AprovarItemImportadoRequest(
                 AcaoStaging.CATEGORIZAR, CATEGORIA_ID, null, null,
-                null, null, null, 6, false, null, null, null
+                null, null, null, 6, false, null, null, null, null, null
         );
 
         caixaEntradaService.aprovar(203L, req);
@@ -691,7 +691,7 @@ class ParcelasCartaoCaixaEntradaTest {
 
         AprovarItemImportadoRequest req = new AprovarItemImportadoRequest(
                 AcaoStaging.CATEGORIZAR, CATEGORIA_ID, null, null,
-                null, null, null, null, false, null, "PARCELADA", "2026/12"
+                null, null, null, null, false, null, "PARCELADA", "2026/12", null, null
         );
 
         assertThrows(BusinessException.class, () -> caixaEntradaService.aprovar(204L, req));
@@ -713,7 +713,7 @@ class ParcelasCartaoCaixaEntradaTest {
 
         AprovarItemImportadoRequest req = new AprovarItemImportadoRequest(
                 AcaoStaging.CONCILIAR_TRANSACAO, null, null, 555L,
-                null, null, null, null, false, null, null, null
+                null, null, null, null, false, null, null, null, null, null
         );
 
         ItemImportadoResponse resp = caixaEntradaService.aprovar(205L, req);
@@ -738,7 +738,7 @@ class ParcelasCartaoCaixaEntradaTest {
 
         AprovarItemImportadoRequest req = new AprovarItemImportadoRequest(
                 AcaoStaging.CATEGORIZAR, CATEGORIA_ID, null, null,
-                null, null, null, null, false, null, null, null
+                null, null, null, null, false, null, null, null, null, null
         );
 
         caixaEntradaService.aprovar(206L, req);
@@ -903,7 +903,7 @@ class ParcelasCartaoCaixaEntradaTest {
 
         AprovarItemImportadoRequest req = new AprovarItemImportadoRequest(
                 AcaoStaging.CATEGORIZAR, CATEGORIA_ID, null, null,
-                null, null, null, null, false, null, null, null
+                null, null, null, null, false, null, null, null, null, null
         );
 
         ItemImportadoResponse resp = caixaEntradaService.aprovar(207L, req);
@@ -915,5 +915,35 @@ class ParcelasCartaoCaixaEntradaTest {
         verify(cartaoCreditoServiceMock, never()).comprar(any());
         verify(cartaoCreditoServiceMock, never()).comprarParcelasRestantes(
                 any(), any(), any(), any(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    @DisplayName("30. Item de cartão sem parcelas aprovado manualmente com valorInformadoEhParcela=true e descricaoFinal customizada")
+    void aprovarItemManualParceladoEPreservaDescricaoOriginal() {
+        ItemImportado item = novoItemCartao(208L, "MERCADO PAGO *LOJA", LocalDate.of(2027, 1, 1),
+                new BigDecimal("-118.48"), null, null);
+        stubAprovacaoCartao(item);
+        when(cartaoCreditoServiceMock.comprarParcelasRestantes(
+                eq(CARTAO_ID), eq(CATEGORIA_ID), eq("Monitor escritório"),
+                eq(new BigDecimal("118.48")), eq(4), eq(1), eq(LocalDate.of(2027, 1, 1)), isNull()))
+                .thenReturn(faturaResponseStub(1L, 1, 2027));
+
+        AprovarItemImportadoRequest req = new AprovarItemImportadoRequest(
+                AcaoStaging.CATEGORIZAR, CATEGORIA_ID, null, null,
+                "Monitor escritório", null, null, 4, false, null, "PARCELADA", null, 1, true
+        );
+
+        ItemImportadoResponse resp = caixaEntradaService.aprovar(208L, req);
+
+        assertEquals(StatusItemImportado.APROVADO, resp.status());
+        assertEquals("MERCADO PAGO *LOJA", resp.descricaoOriginal());
+        assertEquals("Monitor escritório", resp.descricaoFinal());
+        assertEquals(1, resp.parcelaAtual());
+        assertEquals(4, resp.totalParcelas());
+        assertEquals(new BigDecimal("473.92"), resp.valorTotalCompra());
+        verify(cartaoCreditoServiceMock).comprarParcelasRestantes(
+                CARTAO_ID, CATEGORIA_ID, "Monitor escritório",
+                new BigDecimal("118.48"), 4, 1, LocalDate.of(2027, 1, 1), null);
+        verify(cartaoCreditoServiceMock, never()).comprar(any());
     }
 }

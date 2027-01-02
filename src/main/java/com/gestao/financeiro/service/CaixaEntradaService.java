@@ -326,8 +326,26 @@ public class CaixaEntradaService {
                         boolean linhaParcelada = pTotal != null && pTotal > 1 && pAtual != null;
                         boolean usuarioDefiniuParcelas = req != null && req.parcelas() != null && req.parcelas() > 1;
                         boolean somenteEstaLinha = req != null && "UNICA".equalsIgnoreCase(req.modoParcelamento());
+                        boolean valorEhParcela = req != null && Boolean.TRUE.equals(req.valorInformadoEhParcela());
 
-                        if (linhaParcelada && !usuarioDefiniuParcelas && !somenteEstaLinha) {
+                        if (usuarioDefiniuParcelas && valorEhParcela && !somenteEstaLinha) {
+                            int totalManual = req.parcelas();
+                            int atualManual = (req.parcelaAtual() != null && req.parcelaAtual() >= 1 && req.parcelaAtual() <= totalManual)
+                                    ? req.parcelaAtual()
+                                    : 1;
+                            item.setParcelaAtual(atualManual);
+                            item.setTotalParcelas(totalManual);
+                            fatResp = cartaoCreditoService.comprarParcelasRestantes(
+                                    cartaoOrigem.getId(),
+                                    categoriaEscolhida.getId(),
+                                    descFinal,
+                                    valorAbs,
+                                    totalManual,
+                                    atualManual,
+                                    dataFinal,
+                                    mesFatura
+                            );
+                        } else if (linhaParcelada && !usuarioDefiniuParcelas && !somenteEstaLinha) {
                             // Linha "N/M" da fatura: registra as parcelas N..M com o valor exato da fatura
                             fatResp = cartaoCreditoService.comprarParcelasRestantes(
                                     cartaoOrigem.getId(),
@@ -341,6 +359,10 @@ public class CaixaEntradaService {
                             );
                         } else {
                             int numParcelas = usuarioDefiniuParcelas ? req.parcelas() : 1;
+                            if (usuarioDefiniuParcelas) {
+                                item.setParcelaAtual(1);
+                                item.setTotalParcelas(numParcelas);
+                            }
                             fatResp = cartaoCreditoService.comprar(new CompraCartaoRequest(
                                     cartaoOrigem.getId(),
                                     categoriaEscolhida.getId(),
@@ -604,6 +626,27 @@ public class CaixaEntradaService {
         return tenantId;
     }
 
+    private BigDecimal calcularValorTotalCompra(ItemImportado i) {
+        if (i.getTotalParcelas() == null || i.getTotalParcelas() <= 1) {
+            return null;
+        }
+        String resumo = i.getPayloadResumo();
+        if (resumo != null && resumo.contains("\"totalAmount\"")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("\"totalAmount\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)")
+                    .matcher(resumo);
+            if (m.find()) {
+                try {
+                    return new BigDecimal(m.group(1));
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        if (i.getValorOriginal() == null) {
+            return null;
+        }
+        return i.getValorOriginal().abs().multiply(BigDecimal.valueOf(i.getTotalParcelas()));
+    }
+
     private ItemImportadoResponse toResponse(ItemImportado i) {
         Conta conta = resolveContaOrigem(i);
         CartaoCredito cartao = resolveCartaoOrigem(i);
@@ -619,6 +662,7 @@ public class CaixaEntradaService {
                 i.getTipoMovimento(),
                 i.getParcelaAtual(),
                 i.getTotalParcelas(),
+                calcularValorTotalCompra(i),
                 i.getStatus(),
                 i.getAcaoSugerida(),
                 i.getOrigemSugestao(),
