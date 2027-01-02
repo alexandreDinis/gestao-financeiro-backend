@@ -1,0 +1,9 @@
+[Unit]
+Description=Deploy automático pull-based do Gestão Financeira (GHCR)
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/financeiro/deploy-oracle.sh
+Nice=10
