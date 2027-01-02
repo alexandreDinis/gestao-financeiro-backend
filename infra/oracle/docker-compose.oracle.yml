@@ -1,0 +1,86 @@
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: financeiro_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-financeiro}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no .env}
+    volumes:
+      - financeiro_db_data:/var/lib/postgresql/data
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-financeiro}"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - financeiro_net
+
+  api:
+    image: ghcr.io/alexandredinis/gestao-financeiro-backend:${BACKEND_TAG:-latest}
+    container_name: financeiro_api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-financeiro}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no .env}
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env}
+      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      JAVA_OPTS: "-Xms96m -Xmx256m -XX:MaxMetaspaceSize=96m -XX:+UseSerialGC"
+      PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
+      PLUGGY_CLIENT_SECRET: ${PLUGGY_CLIENT_SECRET:-}
+      IA_MUSE_API_KEY: ${IA_MUSE_API_KEY:-}
+      IA_ANTHROPIC_API_KEY: ${IA_ANTHROPIC_API_KEY:-}
+      IA_GEMINI_API_KEY: ${IA_GEMINI_API_KEY:-}
+      IA_OPENAI_API_KEY: ${IA_OPENAI_API_KEY:-}
+      IA_CUSTOM_API_KEY: ${IA_CUSTOM_API_KEY:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 480m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - financeiro_net
+
+  web:
+    image: ghcr.io/alexandredinis/gestao-financeiro-frontend:${FRONTEND_TAG:-latest}
+    container_name: financeiro_web
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 192m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - financeiro_net
+
+volumes:
+  financeiro_db_data:
+
+networks:
+  financeiro_net:
+    driver: bridge
