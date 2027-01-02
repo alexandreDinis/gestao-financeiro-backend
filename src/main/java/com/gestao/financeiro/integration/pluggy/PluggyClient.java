@@ -169,6 +169,11 @@ public class PluggyClient {
                             totalAmt = new BigDecimal(ccMeta.get("totalAmount").asText()).abs();
                         } catch (NumberFormatException ignored) {}
                     }
+                    if (!ccMeta.isMissingNode() && !ccMeta.isNull() && ccMeta.isObject() && totalInst == null) {
+                        List<String> keys = new ArrayList<>();
+                        ccMeta.fieldNames().forEachRemaining(keys::add);
+                        log.debug("Pluggy creditCardMetadata sem totalInstallments (campos: {})", keys);
+                    }
 
                     all.add(new PluggyDtos.PluggyTransaction(
                             textOrNull(tx, "id"),
